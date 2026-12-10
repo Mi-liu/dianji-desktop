@@ -1,0 +1,39 @@
+appId: com.ainote.desktop
+productName: AI记事本
+copyright: Copyright © 2026 AI 记事本
+
+directories:
+  buildResources: build
+  output: release/${version}
+
+files:
+  - out/**
+  - package.json
+  - resources/**
+  - '!**/*.map'
+  - '!**/{.eslintrc,.editorconfig,.prettierrc}'
+
+asarUnpack:
+  - resources/**
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: ${productName}-${version}-setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: AI记事本
+  deleteAppDataOnUninstall: false
+
+# 自动更新的发布源：填好后把 provider 换成 github / generic，
+# electron-updater 才能检查到新版本（当前留空 = 只提示「未配置更新源」）。
+publish: null

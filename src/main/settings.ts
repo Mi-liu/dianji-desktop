@@ -1,0 +1,133 @@
+import { app } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import type { Settings, ThemeName, DarkMode } from '../shared/types'
+
+export const DEFAULT_CATEGORIES = ['工作', '学习', '生活', '灵感', '待办', '参考资料', '未分类']
+
+const DEFAULTS: Settings = {
+  providerId: 'custom',
+  baseUrl: 'https://api.openai.com/v1',
+  apiKey: '',
+  model: 'gpt-4o-mini',
+  categories: DEFAULT_CATEGORIES,
+  theme: 'blue',
+  darkMode: 'system',
+  aiClassify: true,
+  timeoutMs: 25000,
+  extraHeaders: '',
+  sessionId: '',
+  asrProvider: 'off',
+  asrBaseUrl: '',
+  asrApiKey: '',
+  asrModel: 'whisper-1',
+  asrLanguage: 'zh',
+  hotkey: 'Alt+Space',
+  launchAtLogin: false,
+  closeToTray: true,
+  mcpEnabled: true,
+  mcpPort: 3777,
+  mcpKey: '',
+  autoUpdate: true,
+  windowBounds: null,
+}
+
+let cache: Settings | null = null
+
+export function dataDir(): string {
+  return app.getPath('userData')
+}
+
+export function settingsFile(): string {
+  return path.join(dataDir(), 'settings.json')
+}
+
+function normalizeCategories(input: unknown): string[] {
+  const list = Array.isArray(input)
+    ? input
+    : typeof input === 'string'
+      ? input.split(/[\n,，]+/)
+      : []
+  const out: string[] = []
+  for (const item of list) {
+    const p = normalizeCategoryPath(item)
+    if (!p || out.includes(p)) continue
+    out.push(p)
+  }
+  if (!out.length) return DEFAULT_CATEGORIES.slice()
+  return out
+}
+
+export function loadSettings(): Settings {
+  if (cache) return cache
+  let saved: Record<string, unknown> = {}
+  try {
+    const file = settingsFile()
+    if (fs.existsSync(file)) saved = JSON.parse(fs.readFileSync(file, 'utf8')) || {}
+  } catch (e) {
+    console.warn('[ai-notebook] 读取设置失败', e)
+  }
+  const merged = { ...DEFAULTS, ...saved } as Settings
+  merged.categories = normalizeCategories(merged.categories)
+  if (!merged.mcpKey) merged.mcpKey = 'nb_' + crypto.randomBytes(12).toString('hex')
+  if (!merged.sessionId) merged.sessionId = 'ses_' + crypto.randomBytes(12).toString('hex')
+  cache = merged
+  return merged
+}
+
+export function saveSettings(patch: Partial<Settings>): Settings {
+  const base = loadSettings()
+  const next = { ...base, ...(patch || {}) } as Settings
+  next.categories = normalizeCategories(next.categories)
+  if (!['blue', 'teal', 'amber', 'rose'].includes(next.theme)) next.theme = 'blue' as ThemeName
+  if (!['system', 'light', 'dark'].includes(next.darkMode)) next.darkMode = 'system' as DarkMode
+  const port = Number(next.mcpPort)
+  next.mcpPort = Number.isFinite(port) && port > 1024 && port < 65536 ? Math.floor(port) : 3777
+  const timeout = Number(next.timeoutMs)
+  next.timeoutMs = Number.isFinite(timeout) && timeout >= 3000 ? Math.floor(timeout) : 25000
+  cache = next
+  try {
+    fs.mkdirSync(dataDir(), { recursive: true })
+    const file = settingsFile()
+    const tmp = file + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8')
+    fs.renameSync(tmp, file)
+  } catch (e) {
+    console.error('[ai-notebook] 保存设置失败', e)
+    throw new Error('保存设置失败：' + ((e as Error)?.message || e))
+  }
+  return next
+}
+
+export function resetSettings(): Settings {
+  cache = null
+  try {
+    fs.rmSync(settingsFile(), { force: true })
+  } catch {
+    /* 文件本来就不存在 */
+  }
+  return loadSettings()
+}
+
+/** 稳定会话 id（OpenCode Go 靠它做路由优化与 prompt 缓存） */
+export function sessionId(): string {
+  const cfg = loadSettings()
+  if (cfg.sessionId) return cfg.sessionId
+  const id = 'ses_' + crypto.randomBytes(12).toString('hex')
+  saveSettings({ sessionId: id })
+  return id
+}
+
+/** 分类路径归一化：反斜杠转正斜杠、去空段、压空格、限层数与每段长度 */
+export function normalizeCategoryPath(input: unknown): string {
+  const MAX_DEPTH = 6
+  const segs = String(input == null ? '' : input)
+    .replace(/\\/g, '/')
+    .split('/')
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, MAX_DEPTH)
+    .map((s) => s.slice(0, 30))
+  return segs.length ? segs.join('/') : '未分类'
+}

@@ -1,0 +1,202 @@
+/** 主进程 / preload / 渲染进程三方共用的数据结构 */
+
+export type ThemeName = 'blue' | 'teal' | 'amber' | 'rose'
+export type DarkMode = 'system' | 'light' | 'dark'
+export type AsrProvider = 'off' | 'system' | 'openai'
+
+export interface Note {
+  /** 形如 note/1764....-ab12c */
+  id: string
+  title: string
+  /** 分类路径：用 / 分层，如 客户A/项目A */
+  category: string
+  tags: string[]
+  keywords: string[]
+  summary: string
+  text: string
+  createdAt: number
+  updatedAt: number
+  /** manual | quick | capture | merge | mcp */
+  source: string
+  /** 元数据是否由 AI 生成 */
+  ai: boolean
+  /** 后台归类还没跑完 */
+  aiPending: boolean
+  /** 归类失败原因 */
+  aiError: string
+  /** 检索命中的相关度（只在检索结果里出现） */
+  score?: number
+}
+
+export interface NoteDraft {
+  text: string
+  title?: string
+  category?: string
+  tags?: string[]
+  keywords?: string[]
+  summary?: string
+  /** 用 AI 归类（false / 省略 = 只用本地规则） */
+  ai?: boolean
+  /** 先秒存、归类在后台跑（配合 ai: true） */
+  background?: boolean
+  source?: string
+}
+
+export interface NotePatch {
+  title?: string
+  text?: string
+  category?: string
+  tags?: string[]
+  keywords?: string[]
+  summary?: string
+  ai?: boolean
+  aiPending?: boolean
+  aiError?: string
+}
+
+export interface CategoryNode {
+  path: string
+  name: string
+  depth: number
+  /** 直属笔记数 */
+  direct: number
+  /** 含子级总数 */
+  total: number
+  children: CategoryNode[]
+}
+
+export interface Stats {
+  total: number
+  byCategory: Record<string, number>
+}
+
+export interface AiStatus {
+  pending: Note[]
+  failed: Note[]
+}
+
+export interface SearchResult {
+  ok: true
+  mode: 'ai' | 'local'
+  query: string
+  notes: Note[]
+  reason?: string
+  scanned?: number
+  batches?: number
+}
+
+export interface ProviderPreset {
+  id: string
+  group: string
+  name: string
+  baseUrl: string
+  models: string[]
+  note: string
+}
+
+export interface WindowBounds {
+  x?: number
+  y?: number
+  width: number
+  height: number
+  maximized?: boolean
+}
+
+export interface Settings {
+  /** 选中的服务商预设（只影响界面自动填充） */
+  providerId: string
+  baseUrl: string
+  apiKey: string
+  model: string
+  categories: string[]
+  theme: ThemeName
+  darkMode: DarkMode
+  aiClassify: boolean
+  timeoutMs: number
+  extraHeaders: string
+  /** 连 opencode.ai 时作为 x-opencode-session 的稳定会话 id */
+  sessionId: string
+  asrProvider: AsrProvider
+  asrBaseUrl: string
+  asrApiKey: string
+  asrModel: string
+  asrLanguage: string
+
+  /* ---------- 桌面端 ---------- */
+  /** 全局唤起速记浮窗的快捷键，空字符串表示不注册 */
+  hotkey: string
+  launchAtLogin: boolean
+  /** 关闭窗口时缩到托盘而不是退出 */
+  closeToTray: boolean
+  mcpEnabled: boolean
+  mcpPort: number
+  mcpKey: string
+  autoUpdate: boolean
+  windowBounds: WindowBounds | null
+}
+
+export interface AppInfo {
+  version: string
+  electron: string
+  chrome: string
+  node: string
+  platform: string
+  packaged: boolean
+  dataDir: string
+  settingsFile: string
+}
+
+export interface McpStatus {
+  running: boolean
+  enabled: boolean
+  port: number
+  url: string
+  key: string
+  error: string
+  /** 累计处理过的 tools/call 次数 */
+  calls: number
+}
+
+export type UpdateState =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error'
+  | 'not-configured'
+
+export interface UpdateStatus {
+  state: UpdateState
+  message: string
+  version: string
+  percent: number
+}
+
+export interface KvItem {
+  label: string
+  value: string
+}
+
+export interface AiTestResult {
+  ok: boolean
+  ms: number
+  text: string
+}
+
+export interface ModelListResult {
+  models: string[]
+  base: string
+  count: number
+  raw: number
+}
+
+export interface ExportResult {
+  ok: boolean
+  canceled?: boolean
+  dir?: string
+  indexFile?: string
+  count?: number
+  error?: string
+}

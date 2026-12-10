@@ -1,0 +1,120 @@
+# AI 记事本 · 桌面版
+
+随手记一句话，AI 自动归类打标；以后用一句话就能找回来。这是 uTools 插件版的重写，从「宿主插件」变成独立桌面应用。
+
+技术栈：Electron 45 + Vue 3 + TypeScript + Vite（electron-vite）+ Element Plus + Pinia。
+
+## 跑起来
+
+```bash
+npm install
+npm run dev          # 开发模式，热更新
+npm run build        # 类型检查 + 构建到 out/
+npm run pack:win     # 构建 + 打 NSIS 安装包到 release/<version>/
+npm run pack:dir     # 只出免安装目录（调试用，启动快）
+```
+
+首次 `npm install` 会触发 `electron-builder install-app-deps`（本项目无原生依赖，几乎瞬间完成）。
+
+## 目录结构
+
+```
+src/
+├─ main/                 主进程：所有 IO、AI 调用、桌面能力
+│  ├─ index.ts           启动入口（单实例、托盘、快捷键、MCP、更新）
+│  ├─ settings.ts        设置读写（userData/settings.json），默认值与模型预设
+│  ├─ store.ts           笔记存储：一条笔记一个 JSON 文件 + 内存索引
+│  ├─ notes.ts           增删改查、合并、批量操作、后台归类任务
+│  ├─ search.ts          AI 检索 / 字面检索的统一入口
+│  ├─ ai.ts              归类 prompt、检索打分、模型列表拉取
+│  ├─ text.ts           标题推导、摘要、分类路径归一化、中文分词式打分
+│  ├─ catalog.ts         分类树与标签统计
+│  ├─ export.ts          导出 Markdown（按分类建目录）
+│  ├─ asr.ts             语音转写（系统听写 / OpenAI 兼容接口）
+│  ├─ mcp.ts             内置 MCP HTTP 服务（127.0.0.1 + Bearer 鉴权）
+│  ├─ windows.ts         主窗口 / 速记浮窗的创建与显隐
+│  ├─ tray.ts            托盘菜单
+│  ├─ shortcuts.ts       全局快捷键（Alt+Space 唤起速记）
+│  ├─ updater.ts         electron-updater 检查更新
+│  └─ devshot.ts         开发自检截图（仅在设置 AINOTE_SHOT 时生效）
+├─ preload/              contextBridge 暴露 window.api（唯一 IPC 出入口）
+├─ renderer/             Vue 三栏工作台 + 速记浮窗两套页面
+└─ shared/               三端共用的类型与 API 契约
+```
+
+## 数据放在哪
+
+- 笔记：`%APPDATA%\ai-notebook-desktop\notes\<id>.json`，一条一个文件，先写 `.tmp` 再 rename，写不坏。
+- 设置：`%APPDATA%\ai-notebook-desktop\settings.json`，API Key 只存这里，不上传。
+- 备份/同步：直接拷 `notes` 目录即可（丢进坚果云/OneDrive 就是跨设备同步）。
+
+想先看看有数据的样子：把仓库里 `samples/*.json` 拷进 `notes` 目录再启动即可（5 条演示笔记，可随时删）。
+
+## 从 uTools 插件版迁移旧笔记
+
+utools.db 底层是 PouchDB（LevelDB），不能直接读文件，所以带了一个一次性迁移脚本：
+
+```bash
+npm i -D classic-level          # 只有迁移需要，不进打包产物
+npm run import:utools -- --dry-run   # 先看能导多少条
+npm run import:utools                # 真正写入 %APPDATA%\ai-notebook-desktop\notes
+```
+
+脚本做的事：
+
+- 自动扫描 `%APPDATA%\uTools\database\*`，**先复制副本再读**（uTools 正在运行时 LOCK 被占用，直接读会失败，也保证不动原库）。
+- 从 `document-store` 取所有未删除的 `/note/` 文档，再按 winning rev 去 `by-sequence` 拼回正文。
+- 一个库里往往有别的插件也用 `<ns>/note/id` 这种 id，所以只认「文档带 `text` / `createdAt` 字段」的那批，其余跳过并在输出里标 `×`。
+- 开发版和正式版两个命名空间会各存一份，按笔记后缀去重，留更新时间新的。
+- 写入时 `--overwrite` 才覆盖同名笔记，默认跳过已存在的，可反复执行。
+
+可选参数：`--db <目录>` 指定某个 database 子目录，`--namespace <ns>` 只导某个插件命名空间，`--out <目录>` 导到别处（先备份成 JSON）。
+
+为什么不把它做成界面里的按钮：读 LevelDB 需要原生模块（`classic-level`），一旦变成运行期依赖，整个应用就要为 Electron ABI 重新编译，破坏「零原生依赖、目录可直接拷」的设计。迁移是一次性动作，脚本更合适。
+
+## 快捷键
+
+| 场景 | 按键 |
+| --- | --- |
+| 随便什么地方唤起速记浮窗 | `Alt+Space`（可在设置里改） |
+| 保存当前输入 | `Enter`（浮窗 / 主界面输入框） |
+| 输入框内换行 | `Shift+Enter` / `Ctrl+Enter` |
+| 新建笔记 | `Ctrl+N` |
+| 搜索 | `Ctrl+F` |
+| 设置 | `Ctrl+5` |
+| 关闭浮窗 | `Esc` |
+
+## 接 MCP（让 Claude Code / Cursor 读写这些笔记）
+
+设置 → 桌面集成里能看到端口和密钥，把这段贴进客户端的 MCP 配置：
+
+```json
+{
+  "mcpServers": {
+    "ai-notebook": {
+      "type": "http",
+      "url": "http://127.0.0.1:3777/mcp",
+      "headers": { "x-mcp-key": "<设置里的 key>" }
+    }
+  }
+}
+```
+
+提供 9 个工具：`search_notes` / `get_note` / `list_notes` / `list_categories` / `save_note` / `append_note` / `update_note` / `delete_note` / `note_stats`。
+服务只监听 `127.0.0.1`，且必须带 `Authorization: Bearer <key>` 或 `x-mcp-key`。
+
+## 自动更新
+
+`electron-builder.yml` 里的 `publish` 目前是 `null`，即「只检查不下载」。要真正能更新，填好 GitHub Releases 或自建静态源后改成：
+
+```yaml
+publish:
+  provider: github
+  owner: <你的账号>
+  repo: <仓库名>
+```
+
+## 已知边界
+
+- 旧的 uTools 数据走 `npm run import:utools` 迁移（见上文），不再需要手动处理。
+- Windows 系统听写依赖 `System.Speech`（PowerShell 调 WinRT），中文识别质量取决于系统语音包，建议用 OpenAI 兼容的转写接口替代。
