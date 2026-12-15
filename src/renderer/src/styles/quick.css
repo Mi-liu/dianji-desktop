@@ -1,3 +1,5 @@
+/* 速记浮窗（680×232，无边框） */
+
 .quick-body {
   margin: 0;
   background: transparent;
@@ -5,19 +7,19 @@
 }
 
 .quick-wrap {
-  height: 100vh;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 14px 12px;
-  background: var(--surface);
+  height: 100vh;
+  padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--r-xl);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-3);
   color: var(--fg);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  font-family: var(--font-ui);
   font-size: 13px;
-  box-sizing: border-box;
+  line-height: 20px;
 }
 
 .quick-head {
@@ -25,31 +27,41 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  height: 18px;
 }
 
 .q-title {
-  font-size: 12.5px;
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--fg-secondary);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.q-title .icon {
+  color: var(--muted);
 }
 
 .q-hint {
-  font-size: 10.5px;
   color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .quick-wrap textarea {
   flex: 1;
   width: 100%;
-  border: none;
-  outline: none;
-  resize: none;
+  padding: 0;
+  border: 0;
   background: transparent;
   color: var(--fg);
   font: inherit;
-  font-size: 14px;
-  line-height: 1.65;
-  padding: 0;
+  font-size: 15px;
+  line-height: 24px;
+  outline: none;
+  resize: none;
 }
 
 .quick-wrap textarea::placeholder {
@@ -59,21 +71,24 @@
 .quick-foot {
   display: flex;
   align-items: center;
-  gap: 6px;
-  border-top: 1px solid var(--line);
+  gap: 8px;
+  min-height: 28px;
   padding-top: 8px;
+  border-top: 1px solid var(--line-faint);
 }
 
 .q-check {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
   color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
   cursor: pointer;
 }
 
 .q-check input {
+  margin: 0;
   accent-color: var(--accent);
 }
 
@@ -82,41 +97,50 @@
 }
 
 .q-btn {
-  border: 1px solid var(--line);
-  background: var(--card);
+  height: 28px;
+  padding: 0 14px;
+  border: 1px solid var(--line-faint);
+  border-radius: var(--r-sm);
+  background: transparent;
   color: var(--fg-secondary);
   font: inherit;
-  font-size: 12px;
-  padding: 4px 12px;
-  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.12s ease;
+  transition: background-color var(--dur-2) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 
 .q-btn:hover {
-  border-color: var(--accent-2);
-  color: var(--accent);
+  background: var(--bg-hover);
+  color: var(--fg);
 }
 
+.q-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 唯一主操作：实色填充 */
 .q-btn.primary {
-  background: var(--accent-grad);
   border-color: transparent;
+  background: var(--accent);
   color: var(--accent-fg);
-  font-weight: 600;
-  box-shadow: 0 2px 8px var(--accent-glow);
 }
 
 .q-btn.primary:hover {
-  filter: brightness(1.06);
+  background: var(--accent-hover);
+  color: var(--accent-fg);
 }
 
 .q-err {
-  font-size: 11px;
   color: var(--danger);
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
 .q-shake {
-  animation: q-shake 0.24s ease;
+  animation: q-shake 240ms var(--ease-out);
 }
 
 @keyframes q-shake {

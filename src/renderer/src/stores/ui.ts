@@ -2,10 +2,11 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useNotesStore } from './notes'
 
-/** 跨组件的小交互信号：编辑弹窗、聚焦搜索框、列表回顶 */
+/** 跨组件的小交互信号：新建/编辑弹窗、聚焦搜索框、列表回顶 */
 export const useUiStore = defineStore('ui', () => {
   const notes = useNotesStore()
   const editingId = ref<string | null>(null)
+  const composing = ref(false)
   const focusSearchAt = ref(0)
   const scrollTopAt = ref(0)
   const showKeys = ref(false)
@@ -20,6 +21,14 @@ export const useUiStore = defineStore('ui', () => {
     editingId.value = null
   }
 
+  function openCompose(): void {
+    composing.value = true
+  }
+
+  function closeCompose(): void {
+    composing.value = false
+  }
+
   function focusSearch(): void {
     focusSearchAt.value++
   }
@@ -28,5 +37,18 @@ export const useUiStore = defineStore('ui', () => {
     scrollTopAt.value++
   }
 
-  return { editingId, editing, focusSearchAt, scrollTopAt, showKeys, edit, closeEdit, focusSearch, scrollTop }
+  return {
+    editingId,
+    editing,
+    composing,
+    focusSearchAt,
+    scrollTopAt,
+    showKeys,
+    edit,
+    closeEdit,
+    openCompose,
+    closeCompose,
+    focusSearch,
+    scrollTop,
+  }
 })

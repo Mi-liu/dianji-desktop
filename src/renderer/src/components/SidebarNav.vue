@@ -5,6 +5,7 @@ import { useNotesStore } from '../stores/notes'
 import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import CategoryTree from './CategoryTree.vue'
+import Icon from './Icon.vue'
 
 const notes = useNotesStore()
 const settings = useSettingsStore()
@@ -18,7 +19,19 @@ const aiLabel = computed(() => {
 
 function pickCategory(path: string): void {
   notes.setCategory(path)
-  notes.setView('compose')
+  // 选中分类后直接把该分类下的笔记内容显示到右栏，不必再点中栏卡片
+  const list = notes.visible
+  if (!list.length) {
+    notes.selectedId = null
+    notes.setView('detail')
+    return
+  }
+  // 当前选中的笔记仍属于该分类就保留，否则自动打开第一条
+  if (list.some((n) => n.id === notes.selectedId)) {
+    notes.setView('detail')
+  } else {
+    notes.select(list[0].id)
+  }
 }
 
 function allNotes(): void {
@@ -52,19 +65,22 @@ async function exportAll(): Promise<void> {
 
 <template>
   <aside class="col-left">
-    <button type="button" class="new-note-btn" @click="notes.setView('compose')">
-      <span>✍️ 新建速记</span>
-      <span class="kbd">Ctrl+N</span>
+    <button type="button" class="new-note-btn" aria-label="新建笔记（Ctrl+N）" @click="ui.openCompose()">
+      <Icon name="square-pen" />
+      <span>新建笔记</span>
+      <kbd>Ctrl+N</kbd>
     </button>
 
     <div class="left-scroll">
       <div class="nav-section">
         <button type="button" class="sys-nav-item" :class="{ active: !notes.category && !notes.tag && notes.view !== 'status' }" @click="allNotes">
-          <span class="nm">📁 全部笔记</span>
+          <Icon name="files" />
+          <span class="nm">全部笔记</span>
           <span class="n">{{ total }}</span>
         </button>
         <button type="button" class="sys-nav-item" :class="{ active: notes.view === 'status' }" @click="openStatus">
-          <span class="nm">⏳ 待归类 / 异常</span>
+          <Icon name="clock" />
+          <span class="nm">待归类 / 异常</span>
           <span class="n">{{ notes.abnormalCount }}</span>
         </button>
       </div>
@@ -79,19 +95,28 @@ async function exportAll(): Promise<void> {
           @pick="pickCategory"
           @toggle="notes.toggleCollapse"
         />
-        <div v-else class="hint" style="padding: 4px 9px">
+        <div v-else class="hint" style="padding: 4px 10px">
           {{ notes.loadError ? '读取笔记失败，看中栏提示' : '还没有分类，先记一条试试' }}
         </div>
       </div>
     </div>
 
     <div class="left-foot">
-      <button type="button" class="ai-status-dot" title="打开设置（Ctrl+5）" @click="openSettings">
+      <button
+        type="button"
+        class="ai-status-dot"
+        title="打开设置（Ctrl+5）"
+        :aria-label="settings.aiReady ? '打开设置，AI 已就绪' : '打开设置，AI 未配置'"
+        @click="openSettings"
+      >
         <span class="dot" :class="settings.aiReady ? 'ok' : 'off'" />
         <span class="ai-label" :title="settings.data?.baseUrl || ''">{{ aiLabel }}</span>
-        <span class="gear">⚙</span>
+        <Icon name="settings" />
       </button>
-      <button type="button" class="foot-btn" title="按分类导出全部笔记为 Markdown" @click="exportAll">📤 导出全部</button>
+      <button type="button" class="foot-btn" title="按分类导出全部笔记为 Markdown" aria-label="导出全部笔记" @click="exportAll">
+        <Icon name="download" />
+        <span>导出全部</span>
+      </button>
     </div>
   </aside>
 </template>

@@ -20,9 +20,12 @@
     "import:utools": "node scripts/import-utools.mjs"
   },
   "dependencies": {
-    "dompurify": "^3.5.1",
     "electron-updater": "^6.8.11",
-    "marked": "^18.4.1"
+    "highlight.js": "^11.12.0",
+    "katex": "^0.19.1",
+    "md-editor-v3": "^7.1.2",
+    "prettier": "^3.10.2",
+    "screenfull": "^6.0.2"
   },
   "devDependencies": {
     "@electron-toolkit/preload": "^3.0.2",

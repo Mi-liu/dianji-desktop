@@ -6,7 +6,7 @@ import { api } from '../api'
 import { buildTree, inCategory } from '../utils/tree'
 import { useSettingsStore } from './settings'
 
-export type PaneView = 'detail' | 'compose' | 'status' | 'settings'
+export type PaneView = 'detail' | 'status' | 'settings'
 
 export const useNotesStore = defineStore('notes', () => {
   const settings = useSettingsStore()
@@ -14,7 +14,7 @@ export const useNotesStore = defineStore('notes', () => {
   const all = ref<Note[]>([])
   const loading = ref(false)
   const loadError = ref('')
-  const view = ref<PaneView>('compose')
+  const view = ref<PaneView>('detail')
   const selectedId = ref<string | null>(null)
 
   const category = ref<string | null>(null)
@@ -108,7 +108,7 @@ export const useNotesStore = defineStore('notes', () => {
     checked.value = checked.value.filter((id) => !set.has(id))
     if (selectedId.value && set.has(selectedId.value)) {
       selectedId.value = null
-      if (view.value === 'detail') view.value = 'compose'
+      view.value = 'detail'
     }
   }
 
@@ -285,7 +285,7 @@ export const useNotesStore = defineStore('notes', () => {
     category.value = path
     tag.value = null
     if (searchActive.value) exitSearch()
-    view.value = view.value === 'settings' || view.value === 'status' ? 'compose' : view.value
+    view.value = view.value === 'settings' || view.value === 'status' ? 'detail' : view.value
   }
 
   function setTag(name: string | null): void {

@@ -9,72 +9,92 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   return () => ipcRenderer.removeListener(channel, listener as never)
 }
 
+/**
+ * IPC 传参净化：渲染层的 Vue reactive 对象（Proxy）无法被 Electron 的结构化克隆
+ * 处理，直接 invoke 会抛 "An object could not be cloned."。
+ * 在 IPC 边界统一把对象参数转成纯数据（JSON 往返），调用方无需逐个记得处理。
+ * 基本类型原样返回；不可序列化的值回退为原值，交由主进程报错。
+ */
+function plain<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  try {
+    return JSON.parse(JSON.stringify(value)) as T
+  } catch {
+    return value
+  }
+}
+
+/** 包一层 invoke，自动净化所有参数；泛型透传返回类型，保持 NotebookApi 契约 */
+function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+  return ipcRenderer.invoke(channel, ...args.map(plain)) as Promise<T>
+}
+
 const api: NotebookApi = {
   settings: {
-    get: () => ipcRenderer.invoke('settings:get'),
-    save: (patch: Partial<Settings>) => ipcRenderer.invoke('settings:save', patch),
-    reset: () => ipcRenderer.invoke('settings:reset'),
-    applyProvider: (id: string) => ipcRenderer.invoke('settings:apply-provider', id),
-    presets: () => ipcRenderer.invoke('settings:presets'),
+    get: () => invoke('settings:get'),
+    save: (patch: Partial<Settings>) => invoke('settings:save', patch),
+    reset: () => invoke('settings:reset'),
+    applyProvider: (id: string) => invoke('settings:apply-provider', id),
+    presets: () => invoke('settings:presets'),
   },
   ai: {
-    status: () => ipcRenderer.invoke('ai:status'),
-    test: () => ipcRenderer.invoke('ai:test'),
-    models: (overrides?: Partial<Settings>) => ipcRenderer.invoke('ai:models', overrides),
+    status: () => invoke('ai:status'),
+    test: () => invoke('ai:test'),
+    models: (overrides?: Partial<Settings>) => invoke('ai:models', overrides),
   },
   notes: {
-    all: () => ipcRenderer.invoke('notes:all'),
-    get: (id: string) => ipcRenderer.invoke('notes:get', id),
-    create: (draft: NoteDraft) => ipcRenderer.invoke('notes:create', draft),
-    update: (id: string, patch: NotePatch) => ipcRenderer.invoke('notes:update', id, patch),
-    reclassify: (id: string) => ipcRenderer.invoke('notes:reclassify', id),
-    append: (id: string, text: string) => ipcRenderer.invoke('notes:append', id, text),
-    merge: (ids: string[]) => ipcRenderer.invoke('notes:merge', ids),
-    remove: (id: string) => ipcRenderer.invoke('notes:remove', id),
-    removeMany: (ids: string[]) => ipcRenderer.invoke('notes:remove-many', ids),
-    markAiFailed: (id: string, message: string) => ipcRenderer.invoke('notes:mark-ai-failed', id, message),
-    aiStatus: () => ipcRenderer.invoke('notes:ai-status'),
-    stats: () => ipcRenderer.invoke('notes:stats'),
-    tags: () => ipcRenderer.invoke('notes:tags'),
-    reload: () => ipcRenderer.invoke('notes:reload'),
+    all: () => invoke('notes:all'),
+    get: (id: string) => invoke('notes:get', id),
+    create: (draft: NoteDraft) => invoke('notes:create', draft),
+    update: (id: string, patch: NotePatch) => invoke('notes:update', id, patch),
+    reclassify: (id: string) => invoke('notes:reclassify', id),
+    append: (id: string, text: string) => invoke('notes:append', id, text),
+    merge: (ids: string[]) => invoke('notes:merge', ids),
+    remove: (id: string) => invoke('notes:remove', id),
+    removeMany: (ids: string[]) => invoke('notes:remove-many', ids),
+    markAiFailed: (id: string, message: string) => invoke('notes:mark-ai-failed', id, message),
+    aiStatus: () => invoke('notes:ai-status'),
+    stats: () => invoke('notes:stats'),
+    tags: () => invoke('notes:tags'),
+    reload: () => invoke('notes:reload'),
   },
   categories: {
-    tree: () => ipcRenderer.invoke('categories:tree'),
-    paths: () => ipcRenderer.invoke('categories:paths'),
-    normalize: (path: string) => ipcRenderer.invoke('categories:normalize', path),
+    tree: () => invoke('categories:tree'),
+    paths: () => invoke('categories:paths'),
+    normalize: (path: string) => invoke('categories:normalize', path),
   },
   search: {
-    local: (query: string, limit?: number) => ipcRenderer.invoke('search:local', query, limit),
-    ai: (query: string, limit?: number) => ipcRenderer.invoke('search:ai', query, limit),
+    local: (query: string, limit?: number) => invoke('search:local', query, limit),
+    ai: (query: string, limit?: number) => invoke('search:ai', query, limit),
   },
   exporter: {
-    markdown: () => ipcRenderer.invoke('export:markdown'),
+    markdown: () => invoke('export:markdown'),
   },
   asr: {
-    ready: () => ipcRenderer.invoke('asr:ready'),
-    transcribe: (input: { base64: string; mime?: string; filename?: string }) => ipcRenderer.invoke('asr:transcribe', input),
+    ready: () => invoke('asr:ready'),
+    transcribe: (input: { base64: string; mime?: string; filename?: string }) => invoke('asr:transcribe', input),
   },
   mcp: {
-    status: () => ipcRenderer.invoke('mcp:status'),
-    restart: () => ipcRenderer.invoke('mcp:restart'),
-    info: () => ipcRenderer.invoke('mcp:info'),
+    status: () => invoke('mcp:status'),
+    restart: () => invoke('mcp:restart'),
+    info: () => invoke('mcp:info'),
   },
   update: {
-    check: () => ipcRenderer.invoke('update:check'),
-    status: () => ipcRenderer.invoke('update:status'),
-    install: () => ipcRenderer.invoke('update:install'),
+    check: () => invoke('update:check'),
+    status: () => invoke('update:status'),
+    install: () => invoke('update:install'),
   },
   app: {
-    info: () => ipcRenderer.invoke('app:info'),
-    theme: () => ipcRenderer.invoke('theme:current'),
-    setTheme: (mode: 'system' | 'light' | 'dark') => ipcRenderer.invoke('theme:set', mode),
-    openPath: (target?: string) => ipcRenderer.invoke('util:open-path', target),
-    openExternal: (url: string) => ipcRenderer.invoke('util:open-external', url),
-    copy: (text: string) => ipcRenderer.invoke('util:copy', text),
-    notify: (title: string, body: string) => ipcRenderer.invoke('util:notify', title, body),
-    showMain: (view?: string, noteId?: string) => ipcRenderer.invoke('util:show-main', view, noteId),
-    hideQuick: () => ipcRenderer.invoke('util:hide-quick'),
-    submitQuick: (payload: { text: string; ai?: boolean }) => ipcRenderer.invoke('quick:submit', payload),
+    info: () => invoke('app:info'),
+    theme: () => invoke('theme:current'),
+    setTheme: (mode: 'system' | 'light' | 'dark') => invoke('theme:set', mode),
+    openPath: (target?: string) => invoke('util:open-path', target),
+    openExternal: (url: string) => invoke('util:open-external', url),
+    copy: (text: string) => invoke('util:copy', text),
+    notify: (title: string, body: string) => invoke('util:notify', title, body),
+    showMain: (view?: string, noteId?: string) => invoke('util:show-main', view, noteId),
+    hideQuick: () => invoke('util:hide-quick'),
+    submitQuick: (payload: { text: string; ai?: boolean }) => invoke('quick:submit', payload),
   },
   on: {
     noteChanged: (cb) => subscribe<{ kind: 'created' | 'updated'; note: Note }>('event:note-changed', cb),

@@ -6,6 +6,7 @@ import { useNotesStore } from '../stores/notes'
 import { useUiStore } from '../stores/ui'
 import { useVoice } from '../composables/useVoice'
 import NoteCard from './NoteCard.vue'
+import Icon from './Icon.vue'
 
 const notes = useNotesStore()
 const ui = useUiStore()
@@ -37,6 +38,23 @@ const groups = computed(() => {
   return order.map((o) => ({ ...o, items: map.get(o.path) || [] }))
 })
 
+/** 骨架屏文案：首次加载 vs 搜索中 */
+const skeletonLabel = computed(() => (notes.searching ? '正在检索…' : '正在读取笔记…'))
+
+/** 搜索进度条：done/total 映射到 --p；无进度时不显示，错误态拉满 */
+const progressStyle = computed(() => {
+  const p = notes.searchProgress
+  if (notes.searchError) return { '--p': '100%' }
+  if (p && p.total > 0) return { '--p': `${Math.min(100, Math.round((p.done / p.total) * 100))}%` }
+  return { '--p': '0%' }
+})
+
+/**
+ * 筛选范围条只表达「分类 / 标签」；搜索状态由 .search-hint-bar 单独承担，
+ * 否则搜索完成后两条提示（AI 说明 + 搜索：xxx）会同时挤在列表上方。
+ */
+const hasScope = computed(() => !notes.searchActive && Boolean(notes.category || notes.tag))
+
 watch(
   () => ui.focusSearchAt,
   async () => {
@@ -53,6 +71,15 @@ watch(
   }
 )
 
+/** 键盘 ↑↓ 选中后把当前行滚进可视区（无动画，避免连发时拖影） */
+watch(
+  () => notes.selectedId,
+  (id) => {
+    if (!id) return
+    void nextTick(() => document.getElementById(`nc-${id}`)?.scrollIntoView({ block: 'nearest' }))
+  }
+)
+
 function onScroll(): void {
   showTop.value = (scrollEl.value?.scrollTop || 0) > 320
 }
@@ -60,6 +87,13 @@ function onScroll(): void {
 function clearQuery(): void {
   notes.query = ''
   notes.exitSearch()
+}
+
+function clearScope(): void {
+  notes.query = ''
+  notes.exitSearch()
+  notes.setTag(null)
+  if (notes.category) notes.setCategory(null)
 }
 
 /** 已经按某个分类过滤时，卡片上重复出现的同一个分类标签就不再显示 */
@@ -109,10 +143,10 @@ async function mergeChecked(): Promise<void> {
 </script>
 
 <template>
-  <section class="col-mid" style="position: relative">
+  <section class="col-mid">
     <div class="mid-top">
       <div class="search-box">
-        <span class="search-icon">🔍</span>
+        <Icon name="search" class="search-ico" />
         <input
           ref="inputEl"
           v-model="notes.query"
@@ -121,64 +155,102 @@ async function mergeChecked(): Promise<void> {
           autocomplete="off"
           @keydown.enter.prevent="notes.runSearch()"
         />
-        <button v-if="notes.query" type="button" class="q-clear" title="清空" @click="clearQuery">✕</button>
-        <div class="search-modes">
+        <button v-if="notes.query" type="button" class="q-clear" title="清空" aria-label="清空搜索" @click="clearQuery">
+          <Icon name="x" :size="14" />
+        </button>
+      </div>
+
+      <div class="mid-sub">
+        <div class="seg" role="group" aria-label="搜索方式">
           <button
             type="button"
-            class="mode-btn"
-            :class="{ primary: notes.searchMode === 'ai' }"
+            class="seg-btn"
+            :class="{ on: notes.searchMode === 'ai' }"
             title="让 AI 理解语义，挑出真正相关的笔记（回车触发）"
+            aria-label="AI 语义搜索"
             @click="notes.runSearch('ai')"
           >
-            ✨ AI
+            <Icon name="sparkles" :size="14" />
+            <span>AI</span>
           </button>
           <button
             type="button"
-            class="mode-btn"
-            :class="{ primary: notes.searchMode === 'local' }"
+            class="seg-btn"
+            :class="{ on: notes.searchMode === 'local' }"
             title="按字面匹配标题/标签/关键词/正文，不调 AI"
+            aria-label="字面搜索"
             @click="notes.runSearch('local')"
           >
-            字面
+            <Icon name="type" :size="14" />
+            <span>字面</span>
           </button>
           <button
             type="button"
-            class="mode-btn"
+            class="seg-btn"
             :disabled="!voice.ready"
             :title="voice.ready ? '语音口述搜索' : '语音转写未启用（设置 → 语音转写）'"
+            aria-label="语音搜索"
             @click="searchByVoice"
           >
-            🎙
+            <Icon name="mic" :size="14" />
+            <span>语音</span>
+          </button>
+        </div>
+
+        <div class="mid-toolbar-right">
+          <button
+            type="button"
+            class="tool-btn"
+            :class="{ on: ui.showKeys }"
+            title="键盘操作说明"
+            aria-label="键盘快捷键说明"
+            @click="ui.showKeys = !ui.showKeys"
+          >
+            <Icon name="keyboard" />
+          </button>
+          <button
+            type="button"
+            class="tool-btn"
+            :class="{ on: notes.treeMode }"
+            title="在时间流与分类树分组之间切换"
+            aria-label="按分类分组"
+            @click="notes.toggleTree"
+          >
+            <Icon name="list-tree" />
+          </button>
+          <button
+            type="button"
+            class="tool-btn"
+            :class="{ on: notes.batchMode }"
+            title="开启批量勾选（合并 / 删除）"
+            aria-label="批量选择"
+            @click="notes.toggleBatch"
+          >
+            <Icon name="square-check" />
           </button>
         </div>
       </div>
 
-      <div v-if="notes.searching || notes.searchError || notes.searchReason" class="search-hint-bar" :class="{ err: !!notes.searchError }">
-        <span>
+      <!-- 搜索提示条：提示条文案带分批进度，进度条见 .search-hint-bar::after -->
+      <div
+        v-if="notes.searching || notes.searchError || notes.searchReason || notes.searchActive"
+        class="search-hint-bar"
+        :class="{ err: !!notes.searchError }"
+        role="status"
+        aria-live="polite"
+        :style="progressStyle"
+      >
+        <span :title="notes.searchError || notes.searchReason || ''">
           <template v-if="notes.searching">
             正在检索{{ notes.searchProgress ? `（第 ${notes.searchProgress.done}/${notes.searchProgress.total} 批）` : '' }}…
           </template>
           <template v-else-if="notes.searchError">{{ notes.searchError }}</template>
-          <template v-else>{{ notes.searchReason || 'AI 已完成筛选' }}</template>
+          <template v-else-if="notes.searchReason">{{ notes.searchReason }}</template>
+          <template v-else>搜索「{{ notes.query }}」· 共 {{ notes.visible.length }} 条</template>
         </span>
-        <button type="button" class="q-clear" title="清除搜索结果" @click="clearQuery">✕</button>
-      </div>
-
-      <div class="mid-toolbar">
-        <!-- 默认「全部笔记」时不再重复一次左栏的名字，只在有筛选/搜索时显示范围 -->
-        <span v-if="notes.category || notes.tag || notes.searchActive" class="scope" :title="notes.scopeLabel">{{ notes.scopeLabel }}</span>
-        <span v-else />
-        <div class="mid-toolbar-right">
-          <button type="button" class="mini-toggle" :class="{ on: ui.showKeys }" title="键盘操作说明" @click="ui.showKeys = !ui.showKeys">
-            ⌨ 键盘
-          </button>
-          <button type="button" class="mini-toggle" :class="{ on: notes.treeMode }" title="在时间流与分类树分组之间切换" @click="notes.toggleTree">
-            🌲 分类树
-          </button>
-          <button type="button" class="mini-toggle" :class="{ on: notes.batchMode }" title="开启批量勾选（合并 / 删除）" @click="notes.toggleBatch">
-            ☑ 批量
-          </button>
-        </div>
+        <button type="button" class="q-clear" title="清除搜索结果" aria-label="清除搜索结果" @click="clearQuery">
+          <Icon name="x" :size="14" />
+        </button>
       </div>
 
       <div v-if="notes.batchMode" class="merge-bar">
@@ -190,26 +262,50 @@ async function mergeChecked(): Promise<void> {
 
       <div v-if="ui.showKeys" class="keys-pop">
         <div><kbd>↑</kbd><kbd>↓</kbd> 切换笔记，右栏实时预览</div>
-        <div><kbd>Enter</kbd> 打开 / 收起详情</div>
+        <div><kbd>Enter</kbd> 打开详情</div>
         <div><kbd>C</kbd> 复制当前笔记全文 · <kbd>E</kbd> 编辑</div>
-        <div><kbd>/</kbd> 定位搜索框 · <kbd>Ctrl+N</kbd> 新建速记</div>
+        <div><kbd>/</kbd> 定位搜索框 · <kbd>Ctrl+N</kbd> 新建笔记</div>
         <div><kbd>Ctrl+Home</kbd> 列表回顶 · <kbd>Esc</kbd> 退出搜索/关闭弹窗</div>
       </div>
     </div>
 
     <div ref="scrollEl" class="mid-scroll" @scroll="onScroll">
-      <div v-if="notes.loading" class="empty"><span class="big">⏳</span>正在读取笔记…</div>
+      <div v-if="hasScope" class="list-scope" :title="notes.scopeLabel">
+        <span class="scope-text">{{ notes.scopeLabel }}</span>
+        <button type="button" class="q-clear" title="清除筛选" aria-label="清除当前筛选" @click="clearScope">
+          <Icon name="x" :size="14" />
+        </button>
+      </div>
 
-      <template v-else-if="notes.visible.length">
-        <template v-if="notes.treeMode">
-          <div v-for="g in groups" :key="g.path">
-            <div class="list-group-head" :style="{ paddingLeft: `${8 + g.depth * 10}px` }">
-              <span>{{ g.label }}</span>
-              <span>{{ g.items.length }}</span>
-              <span class="bar" />
+      <div class="mid-list" role="listbox" :aria-activedescendant="notes.selectedId ? 'nc-' + notes.selectedId : undefined">
+        <template v-if="notes.loading || notes.searching">
+          <div class="sk-label" role="presentation">{{ skeletonLabel }}</div>
+          <div v-for="i in 3" :key="i" class="sk-row" role="presentation" />
+        </template>
+
+        <template v-else-if="notes.visible.length">
+          <template v-if="notes.treeMode">
+            <div v-for="g in groups" :key="g.path">
+              <div class="list-group-head" role="presentation" :style="{ paddingLeft: `${12 + g.depth * 12}px` }">
+                <span>{{ g.label }}</span>
+                <span>{{ g.items.length }}</span>
+              </div>
+              <NoteCard
+                v-for="n in g.items"
+                :key="n.id"
+                :note="n"
+                :active="n.id === notes.selectedId"
+                :checkable="notes.batchMode"
+                :checked="notes.checked.includes(n.id)"
+                :hide-category="hideCat(n)"
+                @open="notes.select(n.id)"
+                @check="notes.toggleChecked(n.id)"
+              />
             </div>
+          </template>
+          <template v-else>
             <NoteCard
-              v-for="n in g.items"
+              v-for="n in notes.visible"
               :key="n.id"
               :note="n"
               :active="n.id === notes.selectedId"
@@ -219,38 +315,38 @@ async function mergeChecked(): Promise<void> {
               @open="notes.select(n.id)"
               @check="notes.toggleChecked(n.id)"
             />
+          </template>
+        </template>
+
+        <div v-else-if="notes.loadError" class="empty">
+          <span class="empty-icon"><Icon name="alert-triangle" :size="20" /></span>
+          <div class="empty-title">读取笔记失败</div>
+          <div class="err-text">{{ notes.loadError }}</div>
+          <button type="button" class="mini-toggle" @click="notes.load()">重试</button>
+        </div>
+
+        <div v-else class="empty">
+          <span class="empty-icon">
+            <Icon :name="notes.searchError ? 'alert-triangle' : 'file-text'" :size="20" />
+          </span>
+          <div class="empty-title">
+            <template v-if="notes.searchError">检索没有结果</template>
+            <template v-else-if="notes.searchActive">没有匹配的笔记</template>
+            <template v-else-if="notes.tag">#{{ notes.tag }} 下还没有笔记</template>
+            <template v-else-if="notes.category">{{ notes.category }} 下还没有笔记</template>
+            <template v-else>还没有笔记</template>
           </div>
-        </template>
-        <template v-else>
-          <NoteCard
-            v-for="n in notes.visible"
-            :key="n.id"
-            :note="n"
-            :active="n.id === notes.selectedId"
-            :checkable="notes.batchMode"
-            :checked="notes.checked.includes(n.id)"
-            :hide-category="hideCat(n)"
-            @open="notes.select(n.id)"
-            @check="notes.toggleChecked(n.id)"
-          />
-        </template>
-      </template>
-
-      <div v-else-if="notes.loadError" class="empty">
-        <span class="big">⚠️</span>
-        <div class="err-text">读取笔记失败：{{ notes.loadError }}</div>
-        <el-button size="small" @click="notes.load()">重试</el-button>
+          <div class="empty-desc" :class="{ 'err-text': !!notes.searchError }">
+            <template v-if="notes.searchError">看上方提示，或换个说法再试</template>
+            <template v-else-if="notes.searchActive">换个说法试试</template>
+            <template v-else>点左上角「新建笔记」或按 Ctrl+N 写一条</template>
+          </div>
+        </div>
       </div>
 
-      <div v-else class="empty">
-        <span class="big">🗒</span>
-        <template v-if="notes.searchActive">没有匹配的笔记，换个说法试试</template>
-        <template v-else-if="notes.tag">#{{ notes.tag }} 下还没有笔记</template>
-        <template v-else-if="notes.category">{{ notes.category }} 下还没有笔记</template>
-        <template v-else>还没有笔记，先在右边写一条</template>
-      </div>
-
-      <button v-if="showTop" type="button" class="to-top" title="回到顶部（Ctrl+Home）" @click="ui.scrollTop()">↑</button>
+      <button v-if="showTop" type="button" class="to-top" title="回到顶部（Ctrl+Home）" aria-label="回到列表顶部" @click="ui.scrollTop()">
+        <Icon name="arrow-up" />
+      </button>
     </div>
   </section>
 </template>

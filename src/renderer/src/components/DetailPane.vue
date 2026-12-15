@@ -7,6 +7,7 @@ import { useUiStore } from '../stores/ui'
 import { useVoice } from '../composables/useVoice'
 import { charCount, fmtDateTime } from '../utils/format'
 import NoteBody from './NoteBody.vue'
+import Icon from './Icon.vue'
 
 const props = defineProps<{ note: Note }>()
 
@@ -19,6 +20,11 @@ const appending = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)
 
 const crumbs = computed(() => String(props.note.category || '').split('/').filter(Boolean))
+/** ≥6 级折叠成「全部 / … / 末两级」，避免撑破 28px 的顶部条 */
+const folded = computed(() => crumbs.value.length >= 6)
+const crumbHead = computed(() => crumbs.value.slice(0, Math.max(0, crumbs.value.length - 2)))
+const crumbTail = computed(() => (folded.value ? crumbs.value.slice(-2) : crumbs.value))
+const crumbTailOffset = computed(() => (folded.value ? crumbs.value.length - 2 : 0))
 const meta = computed(() => ({
   created: fmtDateTime(props.note.createdAt),
   updated: fmtDateTime(props.note.updatedAt),
@@ -96,18 +102,62 @@ function onAppendKey(e: KeyboardEvent): void {
   <section class="right-pane">
     <div class="detail-head">
       <div class="detail-top-bar">
-        <div class="breadcrumb">
-          <button type="button" @click="notes.setCategory(null)">全部</button>
-          <template v-for="(seg, i) in crumbs" :key="seg + i">
+        <div class="breadcrumb" :title="crumbs.join(' / ')">
+          <button type="button" aria-label="切换到全部笔记" @click="notes.setCategory(null)">全部</button>
+          <template v-if="folded">
             <span class="sep">/</span>
-            <button type="button" @click="notes.setCategory(crumbs.slice(0, i + 1).join('/'))">{{ seg }}</button>
+            <button
+              type="button"
+              :title="crumbHead.join(' / ')"
+              aria-label="切换到上层分类"
+              @click="notes.setCategory(crumbHead.join('/'))"
+            >
+              …
+            </button>
+          </template>
+          <template v-for="(seg, i) in crumbTail" :key="seg + i">
+            <span class="sep">/</span>
+            <button
+              type="button"
+              :class="{ cur: crumbTailOffset + i === crumbs.length - 1 }"
+              :aria-label="`切换到分类 ${seg}`"
+              @click="notes.setCategory(crumbs.slice(0, crumbTailOffset + i + 1).join('/'))"
+            >
+              {{ seg }}
+            </button>
           </template>
         </div>
         <div class="detail-actions">
-          <el-button size="small" title="编辑笔记（快捷键 E）" @click="ui.edit(note.id)">✏️ 编辑</el-button>
-          <el-button size="small" title="重新调用 AI 分析标题、分类与标签" @click="doReclassify">🔄 重新分类</el-button>
-          <el-button size="small" title="复制完整原文（快捷键 C）" @click="copy(note.text, '已复制全文')">📋 复制全文</el-button>
-          <el-button size="small" type="danger" plain title="删除这条笔记" @click="doDelete">🗑</el-button>
+          <button type="button" class="icon-btn" title="编辑笔记（快捷键 E）" aria-label="编辑笔记" @click="ui.edit(note.id)">
+            <Icon name="square-pen" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            title="重新调用 AI 分析标题、分类与标签"
+            aria-label="重新分类"
+            @click="doReclassify"
+          >
+            <Icon name="refresh-cw" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            title="复制完整原文（快捷键 C）"
+            aria-label="复制全文"
+            @click="copy(note.text, '已复制全文')"
+          >
+            <Icon name="copy" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn danger"
+            title="删除这条笔记"
+            aria-label="删除笔记"
+            @click="doDelete"
+          >
+            <Icon name="trash" />
+          </button>
         </div>
       </div>
 
@@ -121,13 +171,13 @@ function onAppendKey(e: KeyboardEvent): void {
         <span v-if="note.source === 'quick'" class="badge ok">快速记</span>
         <span v-if="note.aiPending" class="badge warn">归类中</span>
         <span v-if="note.aiError" class="badge err" :title="note.aiError">归类失败</span>
-        <el-tag v-for="t in note.tags" :key="t" size="small" effect="plain" round>{{ t }}</el-tag>
+        <span v-for="t in note.tags" :key="t" class="tagText">#{{ t }}</span>
       </div>
     </div>
 
     <div ref="scrollEl" class="detail-scroll">
-      <div v-if="note.aiError" class="summary-box" style="background: var(--danger-soft); border-color: rgba(239, 68, 68, 0.24)">
-        <b style="color: var(--danger)">归类失败：</b>{{ note.aiError }}
+      <div v-if="note.aiError" class="summary-box err">
+        <b>归类失败：</b>{{ note.aiError }}
       </div>
 
       <NoteBody :text="note.text" @copy="(v) => copy(v)" @open="open" />
@@ -137,11 +187,20 @@ function onAppendKey(e: KeyboardEvent): void {
       <textarea
         v-model="appendText"
         rows="1"
-        placeholder="➕ 在此输入补充内容，回车带时间戳追加到末尾（Shift+Enter 换行）…"
+        placeholder="在此输入补充内容，回车带时间戳追加到末尾（Shift+Enter 换行）…"
         @keydown="onAppendKey"
       />
-      <el-button size="small" :disabled="!voice.ready" :title="voice.ready ? '语音口述追加' : '语音转写未启用'" @click="appendVoice">🎙</el-button>
-      <el-button size="small" type="primary" :loading="appending" @click="doAppend">追加记录</el-button>
+      <button
+        type="button"
+        class="icon-btn voice-btn"
+        :disabled="!voice.ready"
+        :title="voice.ready ? '语音口述追加' : '语音转写未启用'"
+        aria-label="语音追加"
+        @click="appendVoice"
+      >
+        <Icon name="mic" />
+      </button>
+      <el-button type="primary" :loading="appending" @click="doAppend">追加记录</el-button>
     </div>
   </section>
 </template>

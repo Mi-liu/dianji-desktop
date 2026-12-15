@@ -1,8 +1,23 @@
 /** 主进程 / preload / 渲染进程三方共用的数据结构 */
 
-export type ThemeName = 'blue' | 'teal' | 'amber' | 'rose'
+export type BuiltinThemeName = 'blue' | 'teal' | 'amber' | 'rose'
+export type CustomThemeId = `custom:${string}`
+export type ThemeName = BuiltinThemeName | CustomThemeId
 export type DarkMode = 'system' | 'light' | 'dark'
 export type AsrProvider = 'off' | 'system' | 'openai'
+/** 主色上的文字颜色：auto 按亮度自动 / white 白字 / black 黑字 */
+export type ThemeTextMode = 'auto' | 'white' | 'black'
+
+/** 用户自己添加的主题色，可添加多个并排显示在配色行里 */
+export interface CustomTheme {
+  /** 形如 custom:ab12cd34，同时是 Settings.theme 的取值 */
+  id: CustomThemeId
+  name: string
+  /** 主色 #rrggbb */
+  color: string
+  /** 主色上的文字颜色，默认 auto 自动按对比度选择 */
+  text: ThemeTextMode
+}
 
 export interface Note {
   /** 形如 note/1764....-ab12c */
@@ -110,6 +125,8 @@ export interface Settings {
   model: string
   categories: string[]
   theme: ThemeName
+  /** 用户自己添加的自定义主题（可多个） */
+  customThemes: CustomTheme[]
   darkMode: DarkMode
   aiClassify: boolean
   timeoutMs: number

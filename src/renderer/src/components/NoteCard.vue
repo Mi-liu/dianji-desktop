@@ -18,11 +18,19 @@ const emit = defineEmits<{
 }>()
 
 const excerpt = computed(() => props.note.summary || oneLine(props.note.text, 120))
-const tags = computed(() => (props.note.tags || []).slice(0, 3))
+const tags = computed(() => (props.note.tags || []).slice(0, 2))
 </script>
 
 <template>
-  <div class="note-card" :class="{ active }" @click="emit('open')">
+  <div
+    :id="'nc-' + note.id"
+    class="note-card"
+    :class="{ active }"
+    role="option"
+    :aria-selected="active"
+    tabindex="-1"
+    @click="emit('open')"
+  >
     <input
       v-if="checkable"
       class="check"

@@ -2,9 +2,84 @@ import { app } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import type { Settings, ThemeName, DarkMode } from '../shared/types'
+import type { Settings, CustomTheme, ThemeTextMode, DarkMode } from '../shared/types'
 
 export const DEFAULT_CATEGORIES = ['工作', '学习', '生活', '灵感', '待办', '参考资料', '未分类']
+
+const BUILTIN_THEMES = ['blue', 'teal', 'amber', 'rose']
+const MAX_CUSTOM_THEMES = 24
+const MAX_THEME_NAME = 16
+const CUSTOM_THEME_ID_RE = /^custom:[a-z0-9]{4,32}$/
+
+function normalizeHexColor(input: unknown): string | null {
+  if (typeof input !== 'string') return null
+  let s = input.trim().toLowerCase()
+  if (!s) return null
+  if (!s.startsWith('#')) s = '#' + s
+  if (/^#[0-9a-f]{3}$/.test(s)) {
+    s = '#' + s.slice(1).split('').map((c) => c + c).join('')
+  }
+  return /^#[0-9a-f]{6}$/.test(s) ? s : null
+}
+
+function makeCustomThemeId(): CustomTheme['id'] {
+  return `custom:${crypto.randomBytes(4).toString('hex')}`
+}
+
+/** 规范化自定义主题列表：校验色值 / id / 名称，去重并限数量 */
+function normalizeCustomThemes(input: unknown): CustomTheme[] {
+  const list = Array.isArray(input) ? input : []
+  const out: CustomTheme[] = []
+  const seenIds = new Set<string>()
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as Record<string, unknown>
+    const color = normalizeHexColor(item.color)
+    if (!color) continue
+    let id = typeof item.id === 'string' ? item.id.trim() : ''
+    if (!CUSTOM_THEME_ID_RE.test(id) || seenIds.has(id)) id = makeCustomThemeId()
+    seenIds.add(id)
+    let name = typeof item.name === 'string' ? item.name.trim().slice(0, MAX_THEME_NAME) : ''
+    if (!name) name = `自定义 ${out.length + 1}`
+    const text: ThemeTextMode =
+      item.text === 'white' || item.text === 'black' ? item.text : 'auto'
+    out.push({ id: id as CustomTheme['id'], name, color, text })
+    if (out.length >= MAX_CUSTOM_THEMES) break
+  }
+  return out
+}
+
+/** 兼容上一版单一自定义色 / 收藏色盘的旧设置，转成多条自定义主题 */
+function migrateLegacyCustomThemes(saved: Record<string, unknown>, merged: Settings): void {
+  if (Array.isArray(saved['customThemes'])) return
+  const colors: string[] = []
+  const legacyTheme = saved['theme'] === 'custom'
+  const legacyColor = normalizeHexColor(saved['customColor'])
+  if (legacyTheme && legacyColor) colors.push(legacyColor)
+  if (Array.isArray(saved['customPalette'])) {
+    for (const item of saved['customPalette']) {
+      const hex = normalizeHexColor(item)
+      if (hex) colors.push(hex)
+    }
+  }
+  const seen = new Set<string>()
+  const list: CustomTheme[] = []
+  for (const color of colors) {
+    if (seen.has(color)) continue
+    seen.add(color)
+    list.push({ id: makeCustomThemeId(), name: `自定义 ${list.length + 1}`, color, text: 'auto' })
+    if (list.length >= MAX_CUSTOM_THEMES) break
+  }
+  merged.customThemes = list
+  if (legacyTheme && legacyColor) {
+    const hit = list.find((t) => t.color === legacyColor)
+    if (hit) merged.theme = hit.id
+  }
+}
+
+function isValidTheme(theme: string, themes: CustomTheme[]): boolean {
+  return BUILTIN_THEMES.includes(theme) || themes.some((t) => t.id === theme)
+}
 
 const DEFAULTS: Settings = {
   providerId: 'custom',
@@ -13,6 +88,7 @@ const DEFAULTS: Settings = {
   model: 'gpt-4o-mini',
   categories: DEFAULT_CATEGORIES,
   theme: 'blue',
+  customThemes: [],
   darkMode: 'system',
   aiClassify: true,
   timeoutMs: 25000,
@@ -70,6 +146,11 @@ export function loadSettings(): Settings {
   }
   const merged = { ...DEFAULTS, ...saved } as Settings
   merged.categories = normalizeCategories(merged.categories)
+  migrateLegacyCustomThemes(saved, merged)
+  delete (merged as unknown as Record<string, unknown>).customColor
+  delete (merged as unknown as Record<string, unknown>).customPalette
+  merged.customThemes = normalizeCustomThemes(merged.customThemes)
+  if (!isValidTheme(merged.theme, merged.customThemes)) merged.theme = 'blue'
   if (!merged.mcpKey) merged.mcpKey = 'nb_' + crypto.randomBytes(12).toString('hex')
   if (!merged.sessionId) merged.sessionId = 'ses_' + crypto.randomBytes(12).toString('hex')
   cache = merged
@@ -80,7 +161,8 @@ export function saveSettings(patch: Partial<Settings>): Settings {
   const base = loadSettings()
   const next = { ...base, ...(patch || {}) } as Settings
   next.categories = normalizeCategories(next.categories)
-  if (!['blue', 'teal', 'amber', 'rose'].includes(next.theme)) next.theme = 'blue' as ThemeName
+  next.customThemes = normalizeCustomThemes(next.customThemes)
+  if (!isValidTheme(next.theme, next.customThemes)) next.theme = 'blue'
   if (!['system', 'light', 'dark'].includes(next.darkMode)) next.darkMode = 'system' as DarkMode
   const port = Number(next.mcpPort)
   next.mcpPort = Number.isFinite(port) && port > 1024 && port < 65536 ? Math.floor(port) : 3777

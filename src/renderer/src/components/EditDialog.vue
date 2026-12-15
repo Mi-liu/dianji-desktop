@@ -5,6 +5,7 @@ import { useNotesStore } from '../stores/notes'
 import { useUiStore } from '../stores/ui'
 import { flattenTree } from '../utils/tree'
 import TagInput from './TagInput.vue'
+import MarkdownEditor from './MarkdownEditor.vue'
 
 const notes = useNotesStore()
 const ui = useUiStore()
@@ -47,12 +48,17 @@ async function save(): Promise<void> {
     return
   }
   saving.value = true
-  const r = await notes.update(note.id, {
-    title: form.title.trim(),
-    category: form.category,
-    tags: form.tags,
-    text: form.text,
-  })
+  // form 是 reactive，form.tags 是响应式数组（Proxy），Electron IPC 结构化克隆
+  // 无法处理 Proxy，会报 "An object could not be cloned."。转成纯数据再传。
+  const patch = JSON.parse(
+    JSON.stringify({
+      title: form.title.trim(),
+      category: form.category,
+      tags: form.tags,
+      text: form.text,
+    })
+  ) as { title: string; category: string; tags: string[]; text: string }
+  const r = await notes.update(note.id, patch)
   saving.value = false
   if (r) {
     ElMessage.success('已保存')
@@ -64,41 +70,45 @@ async function save(): Promise<void> {
 <template>
   <el-dialog
     v-model="open"
-    class="edit-dialog"
-    modal-class="edit-dialog-mask"
+    class="note-dialog edit-dialog"
+    modal-class="note-dialog-mask"
     title="编辑笔记"
-    width="660px"
-    top="6vh"
+    width="min(1120px, 92vw)"
+    top="5vh"
     :close-on-click-modal="false"
     append-to-body
   >
-    <div class="field">
-      <label>标题</label>
-      <el-input v-model="form.title" placeholder="一句话说清这条记的是什么" maxlength="60" show-word-limit />
-    </div>
+    <div class="note-form">
+      <div class="note-form-row">
+        <div class="field">
+          <label>标题</label>
+          <el-input v-model="form.title" placeholder="一句话说清这条记的是什么" maxlength="60" show-word-limit />
+        </div>
 
-    <div class="field">
-      <label>分类（可用 / 分层，如 客户A/项目A）</label>
-      <el-select
-        v-model="form.category"
-        filterable
-        allow-create
-        default-first-option
-        placeholder="选已有分类，或直接手填新路径"
-        style="width: 100%"
-      >
-        <el-option v-for="c in categoryOptions" :key="c" :label="c" :value="c" />
-      </el-select>
-    </div>
+        <div class="field">
+          <label>分类（可用 / 分层，如 客户A/项目A）</label>
+          <el-select
+            v-model="form.category"
+            filterable
+            allow-create
+            default-first-option
+            placeholder="选已有分类，或直接手填新路径"
+            style="width: 100%"
+          >
+            <el-option v-for="c in categoryOptions" :key="c" :label="c" :value="c" />
+          </el-select>
+        </div>
+      </div>
 
-    <div class="field">
-      <label>标签（回车或逗号生成，最多 5 个）</label>
-      <TagInput v-model="form.tags" :suggestions="suggestions" />
-    </div>
+      <div class="field">
+        <label>标签（回车或逗号生成，最多 5 个）</label>
+        <TagInput v-model="form.tags" :suggestions="suggestions" />
+      </div>
 
-    <div class="field">
-      <label>正文</label>
-      <el-input v-model="form.text" type="textarea" :rows="14" />
+      <div class="field field-body">
+        <label>正文（支持 Markdown，可切换分屏或预览）</label>
+        <MarkdownEditor v-model="form.text" />
+      </div>
     </div>
 
     <template #footer>

@@ -7,10 +7,11 @@ import { useUiStore } from './stores/ui'
 import SidebarNav from './components/SidebarNav.vue'
 import NoteList from './components/NoteList.vue'
 import DetailPane from './components/DetailPane.vue'
-import ComposePane from './components/ComposePane.vue'
+import ComposeDialog from './components/ComposeDialog.vue'
 import StatusPane from './components/StatusPane.vue'
 import SettingsPane from './components/SettingsPane.vue'
 import EditDialog from './components/EditDialog.vue'
+import Icon from './components/Icon.vue'
 
 const notes = useNotesStore()
 const settings = useSettingsStore()
@@ -23,7 +24,8 @@ onMounted(async () => {
 
   window.api.on.navigate(({ view, noteId }) => {
     if (noteId) notes.select(noteId)
-    else if (view === 'status' || view === 'settings' || view === 'compose') notes.setView(view)
+    else if (view === 'compose') ui.openCompose()
+    else if (view === 'status' || view === 'settings') notes.setView(view)
   })
   window.api.on.toast(({ type, message }) => {
     ElMessage({ type: (type as 'success' | 'warning' | 'error' | 'info') || 'info', message })
@@ -49,10 +51,14 @@ async function copySelected(): Promise<void> {
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  // Esc 逐层关闭：键盘说明 → 编辑弹窗 → 搜索结果 → 批量模式
+  // Esc 逐层关闭：键盘说明 → 新建/编辑弹窗 → 搜索结果 → 批量模式
   if (e.key === 'Escape') {
     if (ui.showKeys) {
       ui.showKeys = false
+      return
+    }
+    if (ui.composing) {
+      ui.closeCompose()
       return
     }
     if (ui.editingId) {
@@ -67,10 +73,13 @@ function onKeydown(e: KeyboardEvent): void {
     return
   }
 
+  // 弹窗 / 键盘说明层内：除 Esc 外全部短路，避免误触 E/C/Enter
+  if (ui.composing || ui.editingId || ui.showKeys) return
+
   if (e.ctrlKey || e.metaKey) {
     if (e.key === 'n' || e.key === 'N') {
       e.preventDefault()
-      notes.setView('compose')
+      ui.openCompose()
       return
     }
     if (e.key === 'Home') {
@@ -79,7 +88,7 @@ function onKeydown(e: KeyboardEvent): void {
       return
     }
     const map: Record<string, () => void> = {
-      '1': () => notes.setView('compose'),
+      '1': () => ui.openCompose(),
       '2': () => ui.focusSearch(),
       '3': () => {
         notes.setCategory(null)
@@ -99,6 +108,16 @@ function onKeydown(e: KeyboardEvent): void {
   // 正在输入时不抢键
   if (isTyping(e.target)) return
 
+  // / 直达搜索：任何非输入场景都保留
+  if (e.key === '/') {
+    e.preventDefault()
+    ui.focusSearch()
+    return
+  }
+
+  // 表单页 / 状态页不接管 ↑↓ Enter E C
+  if (notes.view === 'settings' || notes.view === 'status') return
+
   switch (e.key) {
     case 'ArrowDown':
       e.preventDefault()
@@ -111,11 +130,7 @@ function onKeydown(e: KeyboardEvent): void {
     case 'Enter':
       if (!notes.selected) break
       e.preventDefault()
-      notes.setView(notes.view === 'detail' ? 'compose' : 'detail')
-      break
-    case '/':
-      e.preventDefault()
-      ui.focusSearch()
+      notes.select(notes.selected.id)
       break
     case 'c':
     case 'C':
@@ -138,13 +153,21 @@ function onKeydown(e: KeyboardEvent): void {
     <main class="col-right">
       <DetailPane v-if="notes.view === 'detail' && notes.selected" :key="notes.selected.id" :note="notes.selected" />
       <div v-else-if="notes.view === 'detail'" class="right-pane">
-        <div class="empty"><span class="big">📄</span>在中间列表里选一条笔记开始阅读</div>
+        <div class="right-empty">
+          <span class="ic"><Icon name="file-text" :size="20" /></span>
+          <div class="t">还没有打开笔记</div>
+          <div class="d">在中间列表里选一条开始阅读，或新建一条开始记录</div>
+          <el-button type="primary" class="right-empty-btn" @click="ui.openCompose()">
+            <Icon name="square-pen" />
+            <span>新建笔记</span>
+          </el-button>
+        </div>
       </div>
-      <ComposePane v-show="notes.view === 'compose'" />
       <StatusPane v-if="notes.view === 'status'" />
       <SettingsPane v-if="notes.view === 'settings'" />
     </main>
   </div>
 
+  <ComposeDialog />
   <EditDialog />
 </template>

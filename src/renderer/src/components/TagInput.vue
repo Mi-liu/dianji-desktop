@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import Icon from './Icon.vue'
 
 const props = defineProps<{
   modelValue: string[]
@@ -45,7 +46,9 @@ function onKeydown(e: KeyboardEvent): void {
   <div>
     <div class="pills-box">
       <span v-for="t in modelValue" :key="t" class="tag-chip">
-        #{{ t }}<button type="button" class="chip-x" @click="remove(t)">✕</button>
+        #{{ t }}<button type="button" class="chip-x" :aria-label="`移除标签 ${t}`" title="移除" @click="remove(t)">
+          <Icon name="x" :size="12" />
+        </button>
       </span>
       <input
         v-model="input"

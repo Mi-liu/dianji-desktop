@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api } from './api'
+import Icon from './components/Icon.vue'
+import { applyThemeToDocument } from './utils/theme'
+import type { ThemeTextMode } from '@shared/types'
 
 const text = ref('')
 const useAi = ref(true)
@@ -11,17 +14,25 @@ const ta = ref<HTMLTextAreaElement | null>(null)
 
 onMounted(async () => {
   // 跟随主窗口配色与深浅色
+  let themeName = 'blue'
+  let themeColor = ''
+  let themeText: ThemeTextMode = 'auto'
   try {
     const [s, t] = await Promise.all([api.settings.get(), api.app.theme()])
-    document.documentElement.dataset.theme = s.theme
-    document.documentElement.classList.toggle('dark', t.dark)
+    themeName = s.theme
+    const ct = s.customThemes?.find((x) => x.id === s.theme)
+    themeColor = ct?.color || ''
+    themeText = ct?.text || 'auto'
+    applyThemeToDocument(document.documentElement, themeName, themeColor, t.dark, themeText)
     useAi.value = s.aiClassify
   } catch {
     /* 用默认配色 */
   }
   focusInput()
   api.on.quickFocus(() => focusInput())
-  api.on.themeChanged(({ dark }) => document.documentElement.classList.toggle('dark', dark))
+  api.on.themeChanged(({ dark }) =>
+    applyThemeToDocument(document.documentElement, themeName, themeColor, dark, themeText),
+  )
 })
 
 function focusInput(): void {
@@ -64,7 +75,7 @@ function onKey(e: KeyboardEvent): void {
 <template>
   <div class="quick-wrap" :class="{ 'q-shake': shake }">
     <div class="quick-head">
-      <span class="q-title">✍️ 快速记一笔</span>
+      <span class="q-title"><Icon name="square-pen" />快速记一笔</span>
       <span class="q-hint">Enter 保存 · Shift+Enter 换行 · Esc 关闭</span>
     </div>
     <textarea
@@ -78,7 +89,7 @@ function onKey(e: KeyboardEvent): void {
       <label class="q-check"><input v-model="useAi" type="checkbox" /> AI 归类</label>
       <span v-if="error" class="q-err">{{ error }}</span>
       <span class="grow" />
-      <button class="q-btn" :disabled="saving" @click="save">保存</button>
+      <button class="q-btn primary" :disabled="saving" @click="save">保存</button>
     </div>
   </div>
 </template>
