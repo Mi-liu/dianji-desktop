@@ -15,7 +15,7 @@ import {
   removeNotes,
   updateNote,
 } from './notes'
-import { aiConfigured, aiSearch, applyProviderPreset, listModels, testAi, PROVIDER_PRESETS } from './ai'
+import { aiConfigured, aiSearch, applyProviderPreset, listModels, organizeText, testAi, PROVIDER_PRESETS } from './ai'
 import { searchLocal } from './search'
 import { exportMarkdownInteractive } from './export'
 import { asrReady, transcribe } from './asr'
@@ -100,6 +100,12 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
   })
   ipcMain.handle('ai:test', () => testAi())
   ipcMain.handle('ai:models', (_e, overrides?: Partial<Settings>) => listModels(overrides))
+  ipcMain.handle('ai:organize', async (_e, text: string) => {
+    const raw = String(text ?? '').trim()
+    if (!raw) throw new Error('先写点什么再整理')
+    const organized = await organizeText(raw)
+    return { text: organized, changed: organized !== raw }
+  })
 
   /* ---------------- 笔记 ---------------- */
   ipcMain.handle('notes:all', () => allNotes())

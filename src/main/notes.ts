@@ -2,7 +2,7 @@ import type { AiStatus, Note, NoteDraft, NotePatch } from '../shared/types'
 import { allNotes, deleteNoteFile, getNote, putNote } from './store'
 import { normalizeCategoryPath } from './settings'
 import { fmtDateTime, deriveTitle, guessKeywords, normalizeTags, stripTitleCategoryPrefix, uniqList } from './text'
-import { classify, aiConfigured } from './ai'
+import { classify, organizeText, aiConfigured } from './ai'
 import { broadcast, EV } from './events'
 
 /* ============================ 笔记 CRUD ============================ */
@@ -40,10 +40,21 @@ export async function createNote(draft: NoteDraft): Promise<Note> {
 
   const wantAi = Boolean(draft.ai)
   const background = wantAi && Boolean(draft.background)
+  // 是否让 AI 顺带把正文整理成 Markdown（仅新建时按需触发，已有笔记不会被改写）
+  const organize = wantAi && Boolean(draft.aiOrganize)
+
+  // 正文可能被 AI 整理；整理前的原始录入存进 rawText 留底
+  let bodyText = text
+  const draftRaw = String(draft.rawText || '').trim()
+  let rawBody = draftRaw && draftRaw !== text ? draftRaw : ''
 
   if (wantAi && !background) {
     try {
-      const ai = await classify(text)
+      // 归类与整理分两个请求：整理失败/没把握时只影响正文，不拖累归类
+      const [ai, organized] = await Promise.all([
+        classify(text),
+        organize ? organizeText(text).catch(() => '') : Promise.resolve(''),
+      ])
       // 显式指定的标题/分类/标签优先，AI 只补空缺（关键词与摘要仍以 AI 为准）
       meta = {
         ...meta,
@@ -54,6 +65,10 @@ export async function createNote(draft: NoteDraft): Promise<Note> {
         keywords: ai.keywords && ai.keywords.length ? ai.keywords : meta.keywords,
         summary: ai.summary || meta.summary,
         ai: true,
+      }
+      if (organized) {
+        bodyText = organized
+        rawBody = text
       }
     } catch (e) {
       // AI 挂了不影响入库：降级成本地规则，界面会提示可重新归类
@@ -75,7 +90,8 @@ export async function createNote(draft: NoteDraft): Promise<Note> {
     tags: meta.tags,
     keywords: meta.keywords,
     summary: meta.summary,
-    text,
+    text: bodyText,
+    ...(rawBody ? { rawText: rawBody } : {}),
     createdAt: now,
     updatedAt: now,
     source: draft.source || 'manual',
@@ -86,12 +102,12 @@ export async function createNote(draft: NoteDraft): Promise<Note> {
   putNote(note)
   emitNote(note, 'created')
 
-  if (background) void backgroundClassify(note.id)
+  if (background) void backgroundClassify(note.id, organize)
   return note
 }
 
 /** 后台归类：用户期间改过/追加过这条笔记就跳过，避免覆盖手改的内容 */
-async function backgroundClassify(id: string): Promise<void> {
+async function backgroundClassify(id: string, organize = false): Promise<void> {
   try {
     if (!aiConfigured()) {
       const note = getNote(id)
@@ -100,7 +116,7 @@ async function backgroundClassify(id: string): Promise<void> {
       emitNote(next, 'updated')
       return
     }
-    const note = await reclassify(id, { onlyIfUntouched: true })
+    const note = await reclassify(id, { onlyIfUntouched: true, organize })
     if (note) emitNote(note, 'updated')
   } catch (e) {
     try {
@@ -139,19 +155,23 @@ export function updateNote(id: string, patch: NotePatch): Note {
 /**
  * 对已有笔记重跑一次 AI 分类
  * @param opts.onlyIfUntouched 后台归类用：用户期间改过/追加过就跳过
+ * @param opts.organize 新建时的后台流程用：顺带把正文整理成 Markdown（原文留底到 rawText）
  */
-export async function reclassify(id: string, opts: { onlyIfUntouched?: boolean } = {}): Promise<Note | null> {
+export async function reclassify(id: string, opts: { onlyIfUntouched?: boolean; organize?: boolean } = {}): Promise<Note | null> {
   const note = getNote(id)
   if (!note) throw new Error('笔记不存在')
   // 创建后就没被用户动过（updatedAt === createdAt）才套用后台结果
   if (opts.onlyIfUntouched && note.updatedAt !== note.createdAt) return note
-  const meta = await classify(note.text)
+  const [meta, organized] = await Promise.all([
+    classify(note.text),
+    opts.organize ? organizeText(note.text).catch(() => '') : Promise.resolve(''),
+  ])
   if (opts.onlyIfUntouched) {
     const latest = getNote(id)
     if (!latest) return null // 归类期间被删了
     if (latest.updatedAt !== note.updatedAt) return latest // 归类期间被编辑/追加，保留用户的版本
   }
-  return updateNote(id, {
+  const patch: NotePatch = {
     title: meta.title,
     category: meta.category,
     tags: meta.tags,
@@ -160,7 +180,12 @@ export async function reclassify(id: string, opts: { onlyIfUntouched?: boolean }
     ai: true,
     aiPending: false,
     aiError: '',
-  })
+  }
+  if (organized) {
+    patch.text = organized
+    patch.rawText = note.rawText || note.text
+  }
+  return updateNote(id, patch)
 }
 
 export function removeNote(id: string): { ok: boolean; error?: string } {

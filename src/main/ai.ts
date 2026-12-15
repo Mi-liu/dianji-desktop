@@ -298,6 +298,88 @@ export interface ClassifyResult {
   raw: string
 }
 
+/* ============================ 整理正文 ============================ */
+
+/** 超过这个长度就不自动整理：截断送给模型会丢内容，宁可保持原文 */
+const ORGANIZE_MAX_CHARS = 6000
+
+/**
+ * 整理规则：「归类顺带整理」与「整理预览」两个入口共用同一套口径。
+ * 底线是只整理、不改事实——原始值逐字保留，绝不猜测或补全。
+ */
+const ORGANIZE_RULES = [
+  '整理规则（只整理、不改事实）：',
+  '1. 原文里的每个具体值（主机、域名、端口、账号、密码、数据库名、路径、命令、数字、日期、人名等）必须逐字保留，不能改写、纠错、翻译、脱敏或补全。',
+  '2. 可以做的：把零散的「键 值」行整理成 Markdown 表格或列表；给段落补简短小标题；单独一行的类型名（如 postgresql、redis）识别为「类型」；当原文已包含全部组成字段时，可拼出可直接使用的连接串 / 地址（如 postgresql://用户:密码@主机:端口/库名）。',
+  '3. 不能做的：添加原文没有的任何信息（如 SSL、时区、负责人、用途）；不能猜测缺失字段；不要寒暄、不要解释、不要输出整理说明。',
+  '4. 原文本身已是清晰的 Markdown，或只是很短的一句话 / 想法 / 待办时，保持原样或只做最小整理，不要为了「像笔记」而扩写。',
+  '5. 整理结果直接给可用的 Markdown 正文，不要用 ``` 代码块把整段包起来（原文本身就是代码的可以保留代码块）。',
+].join('\n')
+
+/** 去掉模型偶尔加上的整段 ``` 包裹 */
+function cleanOrganized(s: string): string {
+  let t = String(s || '').trim()
+  const fence = /^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/i.exec(t)
+  if (fence) t = fence[1].trim()
+  return t
+}
+
+/** 校验模型给的整理结果：没变化 / 明显丢内容 / 离谱扩写都退回空串（保留原文） */
+function acceptOrganized(candidate: string, original: string): string {
+  const raw = String(original || '').trim()
+  if (!raw || raw.length > ORGANIZE_MAX_CHARS) return ''
+  const t = cleanOrganized(candidate)
+  if (!t || t === raw) return ''
+  // 明显变短多半是截断或漏字段；离谱变长多半是模型自由发挥
+  if (raw.length > 40 && t.length < raw.length * 0.5) return ''
+  if (t.length > Math.max(800, raw.length * 4 + 200)) return ''
+  return t
+}
+
+const ORGANIZE_SYSTEM = [
+  '你是一个中文笔记整理助手。用户会给你一段刚录入的原始文本，你需要把它整理成易读的 Markdown 笔记正文。',
+  '严格遵守：只输出一个 JSON 对象，不要解释、不要 markdown 代码块、不要多余文字。',
+].join('\n')
+
+/** 单独整理一段文本（新建弹窗的「AI 整理」预览）；没把握时原样返回 */
+export async function organizeText(text: string): Promise<string> {
+  const raw = String(text || '').trim()
+  if (!raw) throw new Error('内容为空')
+  if (!aiConfigured()) throw new Error('还没有配置 AI（设置 → AI 服务）：先在设置里填好 Base URL、API Key 和模型名')
+  if (raw.length > ORGANIZE_MAX_CHARS) throw new Error(`内容较长（超过 ${ORGANIZE_MAX_CHARS} 字），为避免丢内容暂不自动整理`)
+  const res = await chat(
+    [
+      { role: 'system', content: ORGANIZE_SYSTEM },
+      {
+        role: 'user',
+        content: [
+          ORGANIZE_RULES,
+          '原始文本：',
+          '"""',
+          raw,
+          '"""',
+          '输出 JSON：',
+          JSON.stringify({ organized: '整理后的 Markdown 正文；不需要调整时原样返回' }, null, 2),
+        ].join('\n'),
+      },
+    ],
+    { temperature: 0.1 }
+  )
+  const obj = parseJsonLoose(res)
+  let candidate = ''
+  if (obj) {
+    candidate = String(obj.organized ?? '')
+  } else if (/^\s*\{/.test(res)) {
+    // JSON 解析失败（常见于多行文本没转义换行）：直接从原文里抠出 organized 字段
+    const m = /"organized"\s*:\s*"([\s\S]*)"\s*\}?\s*$/.exec(res)
+    candidate = m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\') : ''
+  } else {
+    // 模型没按 JSON 输出但直接给了 Markdown 也接受
+    candidate = res
+  }
+  return acceptOrganized(candidate, raw) || raw
+}
+
 export async function classify(text: string): Promise<ClassifyResult> {
   const existingPaths = categoryPaths().filter((p) => p !== '未分类')
   const existingTags = collectTags()

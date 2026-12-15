@@ -18,6 +18,8 @@ const voice = useVoice()
 const appendText = ref('')
 const appending = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)
+/** 正文被 AI 整理过的笔记：切换查看整理后的正文 / 原始录入 */
+const showRaw = ref(false)
 
 const crumbs = computed(() => String(props.note.category || '').split('/').filter(Boolean))
 /** ≥6 级折叠成「全部 / … / 末两级」，避免撑破 28px 的顶部条 */
@@ -36,6 +38,7 @@ watch(
   () => props.note.id,
   () => {
     appendText.value = ''
+    showRaw.value = false
     scrollEl.value?.scrollTo({ top: 0 })
   }
 )
@@ -180,7 +183,21 @@ function onAppendKey(e: KeyboardEvent): void {
         <b>归类失败：</b>{{ note.aiError }}
       </div>
 
-      <NoteBody :text="note.text" @copy="(v) => copy(v)" @open="open" />
+      <div v-if="note.rawText" class="raw-toggle">
+        <button
+          type="button"
+          class="raw-toggle-btn"
+          :aria-pressed="showRaw"
+          :title="note.rawText"
+          @click="showRaw = !showRaw"
+        >
+          <Icon name="files" :size="13" />
+          <span>{{ showRaw ? '返回整理后的正文' : '查看原始录入' }}</span>
+        </button>
+      </div>
+
+      <div v-if="showRaw" class="raw-body">{{ note.rawText }}</div>
+      <NoteBody v-else :text="note.text" @copy="(v) => copy(v)" @open="open" />
     </div>
 
     <div class="append-dock">

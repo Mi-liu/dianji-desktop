@@ -29,6 +29,8 @@ export interface Note {
   keywords: string[]
   summary: string
   text: string
+  /** 原始录入文本（仅当正文被 AI 整理过时保留，方便回看原稿） */
+  rawText?: string
   createdAt: number
   updatedAt: number
   /** manual | quick | capture | merge | mcp */
@@ -54,12 +56,17 @@ export interface NoteDraft {
   ai?: boolean
   /** 先秒存、归类在后台跑（配合 ai: true） */
   background?: boolean
+  /** 让 AI 顺带把正文整理成易读的 Markdown（配合 ai: true；整理前的原文存进 rawText） */
+  aiOrganize?: boolean
+  /** 调用方已经整理好的正文对应的原文（如弹窗里预览后手动应用），直接作为 rawText 留底 */
+  rawText?: string
   source?: string
 }
 
 export interface NotePatch {
   title?: string
   text?: string
+  rawText?: string
   category?: string
   tags?: string[]
   keywords?: string[]
@@ -194,6 +201,13 @@ export interface UpdateStatus {
 export interface KvItem {
   label: string
   value: string
+}
+
+export interface OrganizeResult {
+  /** 整理后的 Markdown 正文（没把握或无需调整时等于原文） */
+  text: string
+  /** 是否相对原文有变化 */
+  changed: boolean
 }
 
 export interface AiTestResult {

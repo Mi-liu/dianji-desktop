@@ -41,6 +41,7 @@ const api: NotebookApi = {
     status: () => invoke('ai:status'),
     test: () => invoke('ai:test'),
     models: (overrides?: Partial<Settings>) => invoke('ai:models', overrides),
+    organize: (text: string) => invoke('ai:organize', text),
   },
   notes: {
     all: () => invoke('notes:all'),

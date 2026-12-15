@@ -1398,6 +1398,84 @@
   color: var(--danger-text);
 }
 
+/* 正文被 AI 整理过：切换查看原始录入 */
+.detail-scroll > .raw-toggle,
+.detail-scroll > .raw-body {
+  width: 100%;
+  max-width: var(--measure-read);
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.raw-toggle {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+
+.raw-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--bg-panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out);
+}
+
+.raw-toggle-btn:hover,
+.raw-toggle-btn[aria-pressed='true'] {
+  border-color: var(--line-strong);
+  background: var(--bg-inset);
+  color: var(--fg);
+}
+
+.raw-toggle-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+
+.raw-body {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-inset);
+  color: var(--fg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* AI 整理预览弹窗 */
+.organize-note {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.organize-preview {
+  max-height: 56vh;
+  padding: 4px 2px;
+  overflow-y: auto;
+}
+
+.organize-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .note-body {
   color: var(--fg);
   font-size: 14px;
@@ -1821,6 +1899,21 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
 .md-editor-views button:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* 新建笔记标题栏里的「快速记录 / Markdown」切换：放大到与 56px 标题栏协调的尺寸 */
+.composer-modes {
+  height: 36px;
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--r-md);
+}
+
+.composer-modes button {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
 }
 
 .row {
@@ -2434,35 +2527,74 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
 }
 
 .el-dialog__title {
-  color: var(--fg) !important;
-  font-size: 15px !important;
-  line-height: 22px !important;
-  font-weight: 600 !important;
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
 }
 
 .el-dialog__body {
   color: var(--fg-secondary) !important;
 }
 
-/* 笔记弹窗（新建 / 编辑共用）：比旧版更宽，高度随视口自适应，正文区占满剩余空间 */
+/* 笔记弹窗（新建 / 编辑共用）：比旧版更宽，高度随视口自适应，正文区占满剩余空间。
+   Element Plus 自带的 16px 内边距与 header/body/footer 各自的 padding 会叠加，
+   这里清掉，统一由三段各自控制，内容左右缩进 24px。 */
 .el-dialog.note-dialog {
   display: flex;
   flex-direction: column;
   height: min(860px, 88vh);
   max-height: 88vh;
   margin-bottom: 0 !important;
+  padding: 0;
   overflow: hidden;
 }
 
+/* 标题栏：固定 56px 高，标题、右侧模式切换与组件自带的关闭按钮同在一条中线上 */
 .note-dialog .el-dialog__header {
+  display: flex;
   flex: none;
-  padding: 16px 24px 12px;
+  align-items: center;
+  min-height: 56px;
+  margin: 0;
+  padding: 12px 60px 12px 24px;
+  border-bottom: 1px solid var(--line-faint);
 }
 
+/* 关闭按钮沿用 el-dialog 自带的 .el-dialog__headerbtn，只调尺寸与悬停态：
+   32×32 命中区、与标题栏垂直居中，悬停给柔和底色，不再是一个漂浮的小 × */
 .note-dialog .el-dialog__headerbtn {
-  top: 10px;
-  width: 24px;
-  height: 24px;
+  top: 12px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  color: var(--muted);
+  font-size: 18px;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+
+.note-dialog .el-dialog__headerbtn .el-dialog__close {
+  color: inherit;
+  font-size: 18px;
+  transition: color var(--dur-1) var(--ease-out);
+}
+
+.note-dialog .el-dialog__headerbtn:hover,
+.note-dialog .el-dialog__headerbtn:focus-visible {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.note-dialog .el-dialog__headerbtn:active {
+  background: var(--bg-active);
+}
+
+.note-dialog .el-dialog__headerbtn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-ring);
 }
 
 .note-dialog .el-dialog__body {
@@ -2470,7 +2602,7 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  padding: 4px 24px 8px;
+  padding: 12px 24px 8px;
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -2482,14 +2614,16 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
 .note-dialog .el-dialog__footer {
   flex: none;
   padding: 12px 24px 18px;
+  border-top: 1px solid var(--line-faint);
 }
 
 .note-dialog-head {
   display: flex;
+  flex: 1;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-right: 28px;
+  min-width: 0;
 }
 
 .note-dialog-title {
@@ -2497,9 +2631,15 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
   align-items: center;
   gap: 8px;
   margin: 0;
+  color: var(--fg);
+  font-size: 17px;
+  line-height: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .note-dialog-title .icon {
+  flex: none;
   color: var(--muted);
 }
 

@@ -9,6 +9,7 @@ import type {
   Note,
   NoteDraft,
   NotePatch,
+  OrganizeResult,
   ProviderPreset,
   SearchResult,
   Settings,
@@ -40,6 +41,7 @@ export interface NotebookApi {
     status(): Promise<{ ready: boolean; model: string; baseUrl: string; providerId: string; hasKey: boolean }>
     test(): Promise<AiTestResult>
     models(overrides?: Partial<Settings>): Promise<ModelListResult>
+    organize(text: string): Promise<OrganizeResult>
   }
   notes: {
     all(): Promise<Note[]>

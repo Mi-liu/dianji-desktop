@@ -1,22 +1,37 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { MdPreview } from 'md-editor-v3'
 import { useNotesStore } from '../stores/notes'
+import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import { useVoice } from '../composables/useVoice'
+import { api } from '../api'
 import MarkdownEditor from './MarkdownEditor.vue'
 import Icon from './Icon.vue'
 
 const notes = useNotesStore()
+const settings = useSettingsStore()
 const ui = useUiStore()
 const voice = useVoice()
 
 const text = ref('')
 const localOnly = ref(false)
+/** 保存时是否让 AI 顺带把正文整理成 Markdown（可先在预览里确认再应用） */
+const organizeBody = ref(true)
 const saving = ref(false)
 const composeMode = ref<'plain' | 'md'>('plain')
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 const mdEditor = ref<InstanceType<typeof MarkdownEditor> | null>(null)
+
+/* ---------- AI 整理预览 ---------- */
+const organizing = ref(false)
+const previewOpen = ref(false)
+const previewFrom = ref('')
+const previewTo = ref('')
+/** 用户点了「应用整理结果」时的原文与结果；保存时据此原文留底并避免重复整理 */
+const appliedFrom = ref('')
+const appliedTo = ref('')
 
 const open = computed({
   get: () => ui.composing,
@@ -25,6 +40,8 @@ const open = computed({
   },
 })
 
+const mdTheme = computed(() => (settings.dark ? 'dark' : 'light'))
+
 /** 语音未启用时的原因，只在提示行尾部以 · 连接出现（disabled 也要可发现） */
 const voiceHint = computed(() => (voice.ready ? '' : '语音未启用'))
 
@@ -32,10 +49,19 @@ const keyHint = computed(() =>
   composeMode.value === 'plain' ? 'Enter 保存 · Ctrl+Enter 换行' : '右侧实时预览 · Ctrl+Enter 保存 · Enter 换行'
 )
 
+const aiHint = computed(() => {
+  if (localOnly.value) return '只用本地规则生成标题 / 分类 / 标签'
+  if (organizeBody.value) return '先秒存，AI 在后台生成标题 / 分类 / 标签并整理正文（原文留底）'
+  return '先秒存，AI 在后台生成标题 / 分类 / 标签，完成后自动刷新'
+})
+
 watch(
   () => ui.composing,
   async (v) => {
     if (!v) return
+    // 每次重新打开都从干净状态开始，避免上次的「已应用预览」影响本次保存
+    appliedFrom.value = ''
+    appliedTo.value = ''
     await nextTick()
     focusInput()
   }
@@ -52,6 +78,39 @@ function focusInput(): void {
   else inputEl.value?.focus()
 }
 
+async function runOrganize(): Promise<void> {
+  const value = text.value.trim()
+  if (!value) {
+    ElMessage.info('先写点什么')
+    focusInput()
+    return
+  }
+  organizing.value = true
+  try {
+    const res = await api.ai.organize(value)
+    if (!res.changed) {
+      ElMessage.success('内容已经很清晰，无需整理')
+      return
+    }
+    previewFrom.value = value
+    previewTo.value = res.text
+    previewOpen.value = true
+  } catch (e) {
+    ElMessage.error(String((e as Error)?.message || e))
+  } finally {
+    organizing.value = false
+  }
+}
+
+function applyPreview(): void {
+  text.value = previewTo.value
+  appliedFrom.value = previewFrom.value
+  appliedTo.value = previewTo.value
+  previewOpen.value = false
+  ElMessage.success('已应用整理结果，可继续修改或保存')
+  void nextTick(focusInput)
+}
+
 async function save(forceLocal = false): Promise<void> {
   const value = text.value.trim()
   if (!value) {
@@ -61,17 +120,26 @@ async function save(forceLocal = false): Promise<void> {
   }
   saving.value = true
   const useAi = forceLocal ? false : !localOnly.value
+  // 已在预览里手动应用过整理结果：正文不再让后台重复整理，原文直接留底
+  const applied = Boolean(appliedTo.value && value === appliedTo.value)
+  const useOrganize = useAi && organizeBody.value && !applied
   const note = await notes.create({
     text: value,
     ai: useAi,
+    aiOrganize: useOrganize,
+    rawText: applied ? appliedFrom.value : undefined,
     background: useAi,
     source: 'manual',
   })
   saving.value = false
   if (!note) return
   text.value = ''
+  appliedFrom.value = ''
+  appliedTo.value = ''
   ui.closeCompose()
-  if (useAi) {
+  if (useOrganize) {
+    ElMessage.success('已保存，AI 正在后台归类并整理正文')
+  } else if (useAi) {
     ElMessage.success('已保存，AI 正在后台归类')
   } else {
     ElMessage.success(`已按本地规则保存到「${note.category}」`)
@@ -158,10 +226,20 @@ async function insertVoice(): Promise<void> {
               <Icon name="mic" />
               <span>{{ voice.recording ? `${voice.seconds}s` : '语音' }}</span>
             </el-button>
+            <el-button
+              :disabled="saving || organizing || localOnly || !text.trim()"
+              :loading="organizing"
+              :title="localOnly ? '取消「只用本地规则」后可预览 AI 整理效果' : '先看看 AI 会怎样整理这段内容，满意再应用'"
+              @click="runOrganize"
+            >
+              <Icon name="sparkles" />
+              <span>AI 整理</span>
+            </el-button>
+            <el-checkbox v-model="organizeBody" size="small" :disabled="localOnly">整理正文</el-checkbox>
             <el-checkbox v-model="localOnly" size="small">只用本地规则（不调 AI）</el-checkbox>
           </div>
           <div class="hint">
-            {{ keyHint }} · 先秒存，AI 在后台生成标题 / 分类 / 标签，完成后自动刷新{{ voiceHint ? ` · ${voiceHint}` : '' }}
+            {{ keyHint }} · {{ aiHint }}{{ voiceHint ? ` · ${voiceHint}` : '' }}
           </div>
         </div>
         <div class="compose-foot-actions">
@@ -172,6 +250,43 @@ async function insertVoice(): Promise<void> {
             <span>AI 分析并保存</span>
           </el-button>
         </div>
+      </div>
+    </template>
+  </el-dialog>
+
+  <el-dialog
+    v-model="previewOpen"
+    class="note-dialog organize-dialog"
+    modal-class="note-dialog-mask"
+    width="min(860px, 88vw)"
+    top="6vh"
+    :close-on-click-modal="false"
+    append-to-body
+  >
+    <template #header="{ titleId, titleClass }">
+      <div class="note-dialog-head">
+        <h2 :id="titleId" :class="[titleClass, 'note-dialog-title']">
+          <Icon name="sparkles" />
+          <span>AI 整理预览</span>
+        </h2>
+      </div>
+    </template>
+
+    <p class="organize-note">下面是整理后的正文渲染效果，原始录入会留存，保存后可在笔记详情里回看。</p>
+    <div class="organize-preview">
+      <MdPreview
+        :model-value="previewTo"
+        :theme="mdTheme"
+        editor-id="compose-organize-preview"
+        :no-echarts="true"
+        :no-mermaid="true"
+      />
+    </div>
+
+    <template #footer>
+      <div class="organize-foot">
+        <el-button @click="previewOpen = false">放弃</el-button>
+        <el-button type="primary" @click="applyPreview">应用整理结果</el-button>
       </div>
     </template>
   </el-dialog>

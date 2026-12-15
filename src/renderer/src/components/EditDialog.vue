@@ -6,6 +6,7 @@ import { useUiStore } from '../stores/ui'
 import { flattenTree } from '../utils/tree'
 import TagInput from './TagInput.vue'
 import MarkdownEditor from './MarkdownEditor.vue'
+import Icon from './Icon.vue'
 
 const notes = useNotesStore()
 const ui = useUiStore()
@@ -72,12 +73,20 @@ async function save(): Promise<void> {
     v-model="open"
     class="note-dialog edit-dialog"
     modal-class="note-dialog-mask"
-    title="编辑笔记"
     width="min(1120px, 92vw)"
     top="5vh"
     :close-on-click-modal="false"
     append-to-body
   >
+    <template #header="{ titleId, titleClass }">
+      <div class="note-dialog-head">
+        <h2 :id="titleId" :class="[titleClass, 'note-dialog-title']">
+          <Icon name="square-pen" />
+          <span>编辑笔记</span>
+        </h2>
+      </div>
+    </template>
+
     <div class="note-form">
       <div class="note-form-row">
         <div class="field">
