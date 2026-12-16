@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { Note } from '@shared/types'
 import { useNotesStore } from '../stores/notes'
@@ -8,6 +8,44 @@ import Icon from './Icon.vue'
 
 const notes = useNotesStore()
 const retrying = ref(false)
+const includeOrganized = ref(false)
+
+/** 已整理过（有原始录入留底）的笔记数 */
+const organizedCount = computed(() => notes.all.filter((n) => n.rawText).length)
+const organizeProgress = computed(() => notes.organizeProgress)
+const organizePct = computed(() => {
+  const p = organizeProgress.value
+  if (!p || !p.total) return 0
+  return Math.min(100, Math.round((p.done / p.total) * 100))
+})
+
+function organizeTargets(): number {
+  return notes.all.filter((n) => !n.aiPending && (includeOrganized.value || !n.rawText)).length
+}
+
+async function organizeAll(): Promise<void> {
+  const count = organizeTargets()
+  if (!count) {
+    ElMessage.info(includeOrganized.value ? '没有可整理的笔记' : '所有笔记都已整理过，可勾选「包含已整理过的」重新整理')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `将逐条调用 AI 把 ${count} 条笔记的正文整理成 Markdown（原始录入会留底，可随时回看）。\n` +
+        '每条都要请求一次模型，数量多时请耐心等待。',
+      'AI 整理全部笔记',
+      { type: 'info', confirmButtonText: '开始整理', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  await notes.organizeAll(includeOrganized.value)
+}
+
+async function cancelOrganize(): Promise<void> {
+  await notes.cancelOrganize()
+  ElMessage.info('已请求停止，当前这条完成后结束')
+}
 
 async function retryAll(): Promise<void> {
   retrying.value = true
@@ -48,6 +86,48 @@ async function remove(note: Note): Promise<void> {
         <p class="hint" style="max-width: 60ch; margin: 0 0 20px">
           「AI 分析并保存」是先入库、再后台归类：这里汇总等待中和归类失败的笔记，可以随时手动重试。
         </p>
+
+        <div class="status-head">
+          AI 整理正文
+          <span class="count-pill">已整理 {{ organizedCount }} / {{ notes.all.length }} 条</span>
+        </div>
+        <div class="organize-all-box">
+          <p class="hint" style="margin: 0">
+            逐条把现有笔记的正文整理成易读的 Markdown（表格 / 小标题 / 连接串），原始录入会自动留底、可随时回看。
+            超过 6000 字或内容本身已清晰的会跳过；等待归类的笔记先不动。
+          </p>
+          <div class="organize-all-row">
+            <el-checkbox v-model="includeOrganized" :disabled="notes.organizing" size="small">
+              包含已整理过的（以原始录入为底稿）
+            </el-checkbox>
+            <div class="organize-all-actions">
+              <el-button v-if="notes.organizing" @click="cancelOrganize">停止</el-button>
+              <el-button type="primary" :loading="notes.organizing" :disabled="!notes.all.length" @click="organizeAll">
+                <Icon name="sparkles" />
+                <span>{{ notes.organizing ? '正在整理…' : '用 AI 整理全部笔记' }}</span>
+              </el-button>
+            </div>
+          </div>
+          <div v-if="organizeProgress" class="organize-all-progress">
+            <el-progress :percentage="organizePct" :stroke-width="6" :show-text="false" />
+            <div class="organize-all-line">
+              <span v-if="organizeProgress.running">
+                正在整理 {{ organizeProgress.done + 1 }} / {{ organizeProgress.total }} · {{ organizeProgress.currentTitle || '…' }}
+              </span>
+              <span v-else>
+                本轮结束（{{ organizeProgress.done }} / {{ organizeProgress.total }}）：整理
+                {{ organizeProgress.organized }} 条，跳过 {{ organizeProgress.skipped }} 条，失败
+                {{ organizeProgress.failed }} 条
+              </span>
+              <span class="organize-all-counts">
+                成功 {{ organizeProgress.organized }} · 跳过 {{ organizeProgress.skipped }} · 失败 {{ organizeProgress.failed }}
+              </span>
+            </div>
+            <div v-if="organizeProgress.lastError" class="organize-all-err">
+              最近错误：{{ organizeProgress.lastError }}
+            </div>
+          </div>
+        </div>
 
         <div class="status-head">等待归类 <span class="count-pill">{{ notes.pending.length }} 条</span></div>
         <div v-for="n in notes.pending" :key="n.id" class="note-card sm" @click="notes.select(n.id)">

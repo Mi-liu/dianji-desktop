@@ -7,9 +7,12 @@ import { categoryPaths, categoryTree, collectTags, stats, tagStats } from './cat
 import {
   aiStatus,
   appendToNote,
+  cancelOrganizeAll,
   createNote,
   markAiFailed,
   mergeNotes,
+  organizeAllNotes,
+  organizeStatus,
   reclassify,
   removeNote,
   removeNotes,
@@ -18,6 +21,7 @@ import {
 import { aiConfigured, aiSearch, applyProviderPreset, listModels, organizeText, testAi, PROVIDER_PRESETS } from './ai'
 import { searchLocal } from './search'
 import { exportMarkdownInteractive } from './export'
+import { confirmImport, pickImport } from './import'
 import { asrReady, transcribe } from './asr'
 import { mcpConnectionInfo, mcpStatus, restartMcp, startMcp } from './mcp'
 import { registerGlobalShortcut } from './shortcuts'
@@ -125,6 +129,9 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     refreshTray()
     return note
   })
+  ipcMain.handle('notes:organize-all', (_e, opts?: { includeOrganized?: boolean }) => organizeAllNotes(opts || {}))
+  ipcMain.handle('notes:cancel-organize', () => cancelOrganizeAll())
+  ipcMain.handle('notes:organize-status', () => organizeStatus())
   ipcMain.handle('notes:append', (_e, id: string, text: string) => appendToNote(String(id || ''), String(text || '')))
   ipcMain.handle('notes:merge', (_e, ids: string[]) => mergeNotes(ids || []))
   ipcMain.handle('notes:remove', (_e, id: string) => {
@@ -171,8 +178,14 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     })
   )
 
-  /* ---------------- 导出 ---------------- */
+  /* ---------------- 导出 / 导入 ---------------- */
   ipcMain.handle('export:markdown', () => exportMarkdownInteractive(getWin()))
+  ipcMain.handle('import:pick', () => pickImport(getWin()))
+  ipcMain.handle('import:confirm', (_e, root: string, rels: string[]) => {
+    const r = confirmImport(String(root || ''), Array.isArray(rels) ? rels : [])
+    if (r.added > 0) refreshTray()
+    return r
+  })
 
   /* ---------------- 语音 ---------------- */
   ipcMain.handle('asr:ready', () => asrReady())

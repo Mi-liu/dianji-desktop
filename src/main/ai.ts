@@ -301,7 +301,7 @@ export interface ClassifyResult {
 /* ============================ 整理正文 ============================ */
 
 /** 超过这个长度就不自动整理：截断送给模型会丢内容，宁可保持原文 */
-const ORGANIZE_MAX_CHARS = 6000
+export const ORGANIZE_MAX_CHARS = 6000
 
 /**
  * 整理规则：「归类顺带整理」与「整理预览」两个入口共用同一套口径。

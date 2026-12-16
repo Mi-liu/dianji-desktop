@@ -48,6 +48,7 @@ const ICONS: Record<string, string[]> = {
     'M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0'
   ],
   download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3'],
+  upload: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M17 8l-5-5-5 5', 'M12 3v12'],
   x: ['M18 6 6 18', 'm6 6 12 12'],
   'arrow-up': ['M12 19V5', 'm5 12 7-7 7 7'],
   'refresh-cw': [

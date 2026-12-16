@@ -210,6 +210,27 @@ export interface OrganizeResult {
   changed: boolean
 }
 
+/** 批量整理全部笔记的进度（主进程 → 渲染层广播） */
+export interface OrganizeBatchProgress {
+  running: boolean
+  /** 本轮已结束（含手动停止） */
+  finished: boolean
+  total: number
+  done: number
+  organized: number
+  skipped: number
+  failed: number
+  /** 正在处理的那条标题 */
+  currentTitle: string
+  /** 最近一次失败原因 */
+  lastError: string
+}
+
+export interface OrganizeAllResult {
+  ok: boolean
+  error?: string
+}
+
 export interface AiTestResult {
   ok: boolean
   ms: number
@@ -229,5 +250,44 @@ export interface ExportResult {
   dir?: string
   indexFile?: string
   count?: number
+  error?: string
+}
+
+/** 导入预览里的一条候选笔记（尚未写入库） */
+export interface ImportItem {
+  /** 相对导出根目录的路径（posix 分隔），作为勾选与导入的键 */
+  rel: string
+  title: string
+  category: string
+  tags: string[]
+  keywords: string[]
+  summary: string
+  /** 正文开头片段，仅用于预览 */
+  preview: string
+  chars: number
+  createdAt: number
+  updatedAt: number
+  /** 库里已有同一条（标题 + 创建时间 + 正文都一致），导入时会跳过 */
+  duplicate: boolean
+}
+
+export interface ImportScanResult {
+  ok: boolean
+  canceled?: boolean
+  /** 实际解析的导出根目录 */
+  root?: string
+  items: ImportItem[]
+  total: number
+  duplicates: number
+  /** 解析失败被跳过的文件数 */
+  invalid?: number
+  error?: string
+}
+
+export interface ImportResult {
+  ok: boolean
+  added: number
+  skipped: number
+  failed: Array<{ rel: string; error: string }>
   error?: string
 }

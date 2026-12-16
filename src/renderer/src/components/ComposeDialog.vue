@@ -32,6 +32,8 @@ const previewTo = ref('')
 /** 用户点了「应用整理结果」时的原文与结果；保存时据此原文留底并避免重复整理 */
 const appliedFrom = ref('')
 const appliedTo = ref('')
+/** 每次发起 AI 整理自增；关闭弹窗时作废，避免旧请求返回后弹出预览 */
+let organizeToken = 0
 
 const open = computed({
   get: () => ui.composing,
@@ -58,10 +60,17 @@ const aiHint = computed(() => {
 watch(
   () => ui.composing,
   async (v) => {
-    if (!v) return
-    // 每次重新打开都从干净状态开始，避免上次的「已应用预览」影响本次保存
+    // 无论打开还是关闭都从干净状态开始：关闭（取消 / × / Esc）即丢弃未保存的草稿，
+    // 重新打开时是空白输入框，不残留上一次录入的内容或 AI 整理预览。
     appliedFrom.value = ''
     appliedTo.value = ''
+    previewOpen.value = false
+    organizeToken++
+    organizing.value = false
+    if (!v) {
+      text.value = ''
+      return
+    }
     await nextTick()
     focusInput()
   }
@@ -86,8 +95,11 @@ async function runOrganize(): Promise<void> {
     return
   }
   organizing.value = true
+  const token = ++organizeToken
   try {
     const res = await api.ai.organize(value)
+    // 整理期间弹窗被关闭：结果直接丢弃，不弹预览
+    if (token !== organizeToken || !ui.composing) return
     if (!res.changed) {
       ElMessage.success('内容已经很清晰，无需整理')
       return
@@ -96,9 +108,10 @@ async function runOrganize(): Promise<void> {
     previewTo.value = res.text
     previewOpen.value = true
   } catch (e) {
+    if (token !== organizeToken) return
     ElMessage.error(String((e as Error)?.message || e))
   } finally {
-    organizing.value = false
+    if (token === organizeToken) organizing.value = false
   }
 }
 

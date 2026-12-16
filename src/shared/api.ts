@@ -4,11 +4,15 @@ import type {
   AppInfo,
   CategoryNode,
   ExportResult,
+  ImportResult,
+  ImportScanResult,
   McpStatus,
   ModelListResult,
   Note,
   NoteDraft,
   NotePatch,
+  OrganizeAllResult,
+  OrganizeBatchProgress,
   OrganizeResult,
   ProviderPreset,
   SearchResult,
@@ -49,6 +53,9 @@ export interface NotebookApi {
     create(draft: NoteDraft): Promise<Note>
     update(id: string, patch: NotePatch): Promise<Note>
     reclassify(id: string): Promise<Note | null>
+    organizeAll(opts?: { includeOrganized?: boolean }): Promise<OrganizeAllResult>
+    cancelOrganize(): Promise<{ ok: boolean }>
+    organizeStatus(): Promise<OrganizeBatchProgress | null>
     append(id: string, text: string): Promise<{ ok: true; note: Note; ai: boolean }>
     merge(ids: string[]): Promise<{ ok: true; note: Note; removed: string[] }>
     remove(id: string): Promise<{ ok: boolean; error?: string }>
@@ -70,6 +77,12 @@ export interface NotebookApi {
   }
   exporter: {
     markdown(): Promise<ExportResult>
+  }
+  importer: {
+    /** 选一个本应用导出的目录，只扫描并返回预览，不写入 */
+    pick(): Promise<ImportScanResult>
+    /** 把指定 root 下选中的 rel 列表真正导入 */
+    confirm(root: string, rels: string[]): Promise<ImportResult>
   }
   asr: {
     ready(): Promise<boolean>
@@ -104,6 +117,7 @@ export interface NotebookApi {
     settingsChanged(cb: (s: Settings) => void): () => void
     themeChanged(cb: (p: { dark: boolean }) => void): () => void
     searchProgress(cb: (p: { done: number; total: number }) => void): () => void
+    organizeProgress(cb: (p: OrganizeBatchProgress) => void): () => void
     navigate(cb: (p: { view?: string; noteId?: string }) => void): () => void
     updateStatus(cb: (s: UpdateStatus) => void): () => void
     mcpStatus(cb: (s: McpStatus) => void): () => void

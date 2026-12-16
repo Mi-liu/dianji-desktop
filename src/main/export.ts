@@ -15,6 +15,7 @@ function noteMarkdown(n: Note): string {
     '---',
     `title: ${JSON.stringify(n.title || '无标题')}`,
     `category: ${JSON.stringify(n.category || '未分类')}`,
+    `summary: ${JSON.stringify(n.summary || '')}`,
     `tags: [${tags}]`,
     `keywords: [${keywords}]`,
     `createdAt: ${iso(n.createdAt)}`,

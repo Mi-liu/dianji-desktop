@@ -254,6 +254,20 @@ async function mergeChecked(): Promise<void> {
       </div>
 
       <div v-if="notes.batchMode" class="merge-bar">
+        <label
+          class="check-all"
+          :class="{ disabled: !notes.visible.length || notes.loading || notes.searching }"
+          :title="`全选当前列表（${notes.visible.length} 条）`"
+        >
+          <input
+            type="checkbox"
+            :checked="notes.allVisibleChecked"
+            :indeterminate="notes.someVisibleChecked"
+            :disabled="!notes.visible.length || notes.loading || notes.searching"
+            @click.prevent="notes.toggleCheckAll()"
+          />
+          <span>全选</span>
+        </label>
         <span class="grow">已选 {{ notes.checked.length }} 条</span>
         <button type="button" class="mini-toggle" :disabled="notes.checked.length < 2" @click="mergeChecked">合并所选</button>
         <button type="button" class="mini-toggle" :disabled="!notes.checked.length" @click="deleteChecked">删除所选</button>

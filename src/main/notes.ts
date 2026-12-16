@@ -1,8 +1,8 @@
-import type { AiStatus, Note, NoteDraft, NotePatch } from '../shared/types'
+import type { AiStatus, Note, NoteDraft, NotePatch, OrganizeAllResult, OrganizeBatchProgress } from '../shared/types'
 import { allNotes, deleteNoteFile, getNote, putNote } from './store'
 import { normalizeCategoryPath } from './settings'
 import { fmtDateTime, deriveTitle, guessKeywords, normalizeTags, stripTitleCategoryPrefix, uniqList } from './text'
-import { classify, organizeText, aiConfigured } from './ai'
+import { classify, organizeText, aiConfigured, ORGANIZE_MAX_CHARS } from './ai'
 import { broadcast, EV } from './events'
 
 /* ============================ 笔记 CRUD ============================ */
@@ -186,6 +186,102 @@ export async function reclassify(id: string, opts: { onlyIfUntouched?: boolean; 
     patch.rawText = note.rawText || note.text
   }
   return updateNote(id, patch)
+}
+
+/* ============================ 批量整理全部笔记 ============================ */
+
+let organizeState: OrganizeBatchProgress | null = null
+let organizeCancel = false
+
+/** 当前 / 最近一次批量整理的状态（渲染层刷新后可恢复进度显示） */
+export function organizeStatus(): OrganizeBatchProgress | null {
+  return organizeState ? { ...organizeState } : null
+}
+
+export function cancelOrganizeAll(): { ok: boolean } {
+  if (organizeState?.running) organizeCancel = true
+  return { ok: true }
+}
+
+/**
+ * 批量把现有笔记的正文整理成 Markdown：逐条串行调用 organizeText，原始录入留底到 rawText。
+ * - 默认跳过已经有 rawText 的笔记；includeOrganized 为 true 时以原始录入为底稿重新整理
+ * - 等待归类中的笔记（aiPending）先跳过，避免和后台归类撞车
+ * - 超过 ORGANIZE_MAX_CHARS 或内容本身已清晰的直接跳过
+ */
+export async function organizeAllNotes(opts: { includeOrganized?: boolean } = {}): Promise<OrganizeAllResult> {
+  if (organizeState?.running) return { ok: false, error: '已有整理任务在进行中' }
+  if (!aiConfigured()) return { ok: false, error: '还没有配置 AI（设置 → AI 服务）' }
+  const includeOrganized = Boolean(opts.includeOrganized)
+  const targets = allNotes().filter((n) => !n.aiPending && (includeOrganized || !n.rawText))
+
+  organizeCancel = false
+  organizeState = {
+    running: true,
+    finished: false,
+    total: targets.length,
+    done: 0,
+    organized: 0,
+    skipped: 0,
+    failed: 0,
+    currentTitle: '',
+    lastError: '',
+  }
+  broadcast(EV.organizeProgress, { ...organizeState })
+  if (targets.length) void runOrganizeBatch(targets)
+  else finishOrganizeBatch()
+  return { ok: true }
+}
+
+function finishOrganizeBatch(): void {
+  if (!organizeState) return
+  organizeState.running = false
+  organizeState.finished = true
+  organizeState.currentTitle = ''
+  broadcast(EV.organizeProgress, { ...organizeState })
+}
+
+async function runOrganizeBatch(targets: Note[]): Promise<void> {
+  const state = organizeState as OrganizeBatchProgress
+  for (const t of targets) {
+    if (organizeCancel) break
+    const note = getNote(t.id)
+    if (!note) {
+      state.done++
+      state.skipped++
+      broadcast(EV.organizeProgress, { ...state })
+      continue
+    }
+    state.currentTitle = note.title || '无标题'
+    broadcast(EV.organizeProgress, { ...state })
+
+    const source = String(note.rawText || note.text || '').trim()
+    if (!source || source.length > ORGANIZE_MAX_CHARS) {
+      state.skipped++
+    } else {
+      try {
+        const organized = await organizeText(source)
+        if (organized && organized !== source) {
+          const latest = getNote(t.id)
+          if (!latest || latest.text !== note.text) {
+            // 整理期间被删除或被用户改过：不覆盖用户的版本
+            state.skipped++
+          } else {
+            updateNote(t.id, { text: organized, rawText: latest.rawText || note.text })
+            state.organized++
+          }
+        } else {
+          state.skipped++
+        }
+      } catch (e) {
+        state.failed++
+        state.lastError = String((e as Error)?.message || e).slice(0, 160)
+      }
+    }
+    state.done++
+    broadcast(EV.organizeProgress, { ...state })
+  }
+  finishOrganizeBatch()
 }
 
 export function removeNote(id: string): { ok: boolean; error?: string } {

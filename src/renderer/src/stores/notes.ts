@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
-import { defineStore } from 'pinia'
+import { acceptHMRUpdate, defineStore } from 'pinia'
 import { ElMessage } from 'element-plus'
-import type { Note, NoteDraft, NotePatch } from '@shared/types'
+import type { Note, NoteDraft, NotePatch, OrganizeBatchProgress } from '@shared/types'
 import { api } from '../api'
 import { buildTree, inCategory } from '../utils/tree'
 import { useSettingsStore } from './settings'
@@ -28,6 +28,8 @@ export const useNotesStore = defineStore('notes', () => {
   const searchReason = ref('')
   const searchNotes = ref<Note[]>([])
   const searchProgress = ref<{ done: number; total: number } | null>(null)
+  const organizeProgress = ref<OrganizeBatchProgress | null>(null)
+  const organizing = computed(() => Boolean(organizeProgress.value?.running))
 
   const treeMode = ref(false)
   const batchMode = ref(false)
@@ -146,6 +148,24 @@ export const useNotesStore = defineStore('notes', () => {
     } catch (e) {
       close.close()
       ElMessage.error(String((e as Error)?.message || e))
+    }
+  }
+
+  /** 批量用 AI 整理所有笔记正文（进度通过事件回写 organizeProgress） */
+  async function organizeAll(includeOrganized = false): Promise<void> {
+    try {
+      const r = await api.notes.organizeAll({ includeOrganized })
+      if (!r.ok) ElMessage.warning(r.error || '无法开始整理')
+    } catch (e) {
+      ElMessage.error(String((e as Error)?.message || e))
+    }
+  }
+
+  async function cancelOrganize(): Promise<void> {
+    try {
+      await api.notes.cancelOrganize()
+    } catch {
+      /* 任务可能刚好结束 */
     }
   }
 
@@ -303,6 +323,31 @@ export const useNotesStore = defineStore('notes', () => {
     if (!batchMode.value) checked.value = []
   }
 
+  /* 批量勾选：全选只作用于当前列表可见的笔记（筛选/搜索结果范围内） */
+  const checkedVisibleIds = computed<string[]>(() => {
+    const set = new Set(checked.value)
+    return visible.value.filter((n) => set.has(n.id)).map((n) => n.id)
+  })
+
+  const allVisibleChecked = computed(
+    () => visible.value.length > 0 && checkedVisibleIds.value.length === visible.value.length
+  )
+
+  const someVisibleChecked = computed(() => checkedVisibleIds.value.length > 0 && !allVisibleChecked.value)
+
+  function toggleCheckAll(): void {
+    const ids = visible.value.map((n) => n.id)
+    if (!ids.length) return
+    if (allVisibleChecked.value) {
+      const drop = new Set(ids)
+      checked.value = checked.value.filter((id) => !drop.has(id))
+    } else {
+      const next = new Set(checked.value)
+      for (const id of ids) next.add(id)
+      checked.value = [...next]
+    }
+  }
+
   function toggleChecked(id: string): void {
     checked.value = checked.value.includes(id) ? checked.value.filter((x) => x !== id) : [...checked.value, id]
   }
@@ -330,6 +375,21 @@ export const useNotesStore = defineStore('notes', () => {
     window.api.on.searchProgress((p) => {
       searchProgress.value = p
     })
+    window.api.on.organizeProgress((p) => {
+      const wasRunning = Boolean(organizeProgress.value?.running)
+      organizeProgress.value = p
+      if (p.finished && wasRunning) {
+        if (p.failed) ElMessage.warning(`整理结束：整理 ${p.organized} 条，跳过 ${p.skipped} 条，失败 ${p.failed} 条`)
+        else ElMessage.success(`整理完成：整理 ${p.organized} 条，跳过 ${p.skipped} 条`)
+      }
+    })
+    // 重新打开窗口时恢复正在跑（或刚跑完）的批量整理进度
+    void api.notes
+      .organizeStatus()
+      .then((s) => {
+        if (s) organizeProgress.value = s
+      })
+      .catch(() => {})
   }
 
   return {
@@ -348,6 +408,8 @@ export const useNotesStore = defineStore('notes', () => {
     searchReason,
     searchNotes,
     searchProgress,
+    organizeProgress,
+    organizing,
     treeMode,
     batchMode,
     checked,
@@ -368,6 +430,8 @@ export const useNotesStore = defineStore('notes', () => {
     create,
     update,
     reclassify,
+    organizeAll,
+    cancelOrganize,
     append,
     merge,
     remove,
@@ -382,9 +446,18 @@ export const useNotesStore = defineStore('notes', () => {
     setTag,
     toggleTree,
     toggleBatch,
+    checkedVisibleIds,
+    allVisibleChecked,
+    someVisibleChecked,
+    toggleCheckAll,
     toggleChecked,
     toggleCollapse,
     setView,
     bindEvents,
   }
 })
+
+// dev 下改动 store 时热更新已有实例，避免「模板已更新、旧实例缺新方法」的半更新状态
+if (import.meta.hot) {
+  import.meta.hot.accept(acceptHMRUpdate(useNotesStore, import.meta.hot))
+}

@@ -19,6 +19,7 @@ export const EV = {
   settingsChanged: 'event:settings-changed',
   themeChanged: 'event:theme-changed',
   searchProgress: 'event:search-progress',
+  organizeProgress: 'event:organize-progress',
   navigate: 'event:navigate',
   updateStatus: 'event:update-status',
   mcpStatus: 'event:mcp-status',

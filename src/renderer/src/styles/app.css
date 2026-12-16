@@ -717,6 +717,42 @@
   flex: 1;
 }
 
+/* 批量条里的全选：勾选框 + 文案，支持半选态 */
+.merge-bar .check-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  color: var(--fg-secondary);
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--dur-1) var(--ease-out);
+}
+
+.merge-bar .check-all:hover {
+  color: var(--fg);
+}
+
+.merge-bar .check-all.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.merge-bar .check-all input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.merge-bar .check-all.disabled input {
+  cursor: not-allowed;
+}
+
 /* 文字型小按钮：批量条、状态页行内操作 */
 .mini-toggle {
   flex: none;
@@ -1950,6 +1986,62 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
   font-variant-numeric: tabular-nums;
 }
 
+/* 批量整理全部笔记 */
+.organize-all-box {
+  padding: 14px 16px;
+  border: 1px solid var(--line-faint);
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+}
+
+.organize-all-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.organize-all-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.organize-all-progress {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-faint);
+}
+
+.organize-all-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--fg-secondary);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.organize-all-counts {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.organize-all-err {
+  margin-top: 6px;
+  color: var(--danger-text);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
 .note-card.sm {
   min-height: 64px;
   padding: 10px 12px;
@@ -2748,4 +2840,228 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
 
 .settings-popper .el-select-dropdown__item {
   font-size: 14px;
+}
+
+/* ============================ 导入 Markdown 预览弹窗 ============================ */
+.el-dialog.note-dialog.import-dialog {
+  height: min(760px, 86vh);
+  max-height: 86vh;
+}
+
+.import-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.import-state {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.import-state p {
+  margin: 0;
+  max-width: 460px;
+  line-height: 20px;
+}
+
+.import-summary {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.import-root {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-counts {
+  color: var(--fg-secondary);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.import-counts b {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.import-dup-note {
+  color: var(--warn);
+}
+
+.import-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-faint);
+  border-radius: var(--r-md);
+  background: var(--bg-window);
+}
+
+.import-selected {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: right;
+}
+
+.import-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-faint);
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+}
+
+.import-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--line-faint);
+}
+
+.import-row:last-child {
+  border-bottom: 0;
+}
+
+.import-row:hover {
+  background: var(--bg-hover);
+}
+
+.import-row.is-checked {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.import-row .el-checkbox {
+  flex: none;
+  height: 20px;
+  margin-top: 1px;
+}
+
+.import-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.import-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.import-title {
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 13.5px;
+  line-height: 20px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-row.is-dup .import-title,
+.import-row.is-dup .import-preview {
+  opacity: 0.55;
+}
+
+.import-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.import-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.import-tags {
+  color: var(--accent);
+}
+
+.import-preview {
+  overflow: hidden;
+  color: var(--fg-secondary);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-rel {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 15px;
+  opacity: 0.7;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.import-foot-hint {
+  flex: 1 1 260px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.import-foot-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.foot-btn-row {
+  display: flex;
+  gap: 6px;
+}
+
+.foot-btn-row .foot-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
 }

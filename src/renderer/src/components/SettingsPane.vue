@@ -3,11 +3,13 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { Settings } from '@shared/types'
 import { useSettingsStore } from '../stores/settings'
+import { useUiStore } from '../stores/ui'
 import { api } from '../api'
 import Icon from './Icon.vue'
 import ThemeSettings from './ThemeSettings.vue'
 
 const settings = useSettingsStore()
+const ui = useUiStore()
 
 const form = reactive<Settings>({
   providerId: 'custom',
@@ -452,15 +454,17 @@ async function checkUpdate(): Promise<void> {
         <div class="settings-section">
           <div class="section-head">
             <h3>数据</h3>
-            <p class="section-desc">笔记目录备份、导出与版本信息。</p>
+            <p class="section-desc">笔记目录备份、导入导出与版本信息。</p>
           </div>
           <div class="settings-card">
             <div class="setting">
               <div class="row">
                 <el-button @click="openDataDir">打开数据目录</el-button>
                 <el-button @click="exportAll">导出全部为 Markdown</el-button>
+                <el-button @click="ui.openImport()">导入 Markdown</el-button>
               </div>
               <div class="note">
+                导入时选择之前导出的 <code>AI记事本-…</code> 文件夹，可先预览再勾选要导入的笔记。
                 笔记按「一条一个 JSON」存在 <span class="kv-inline-note">{{ settings.info?.dataDir }}/notes</span>，
                 备份或同步整个目录即可。
               </div>

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { NotebookApi } from '../shared/api'
-import type { Note, NoteDraft, NotePatch, Settings } from '../shared/types'
+import type { Note, NoteDraft, NotePatch, OrganizeBatchProgress, Settings } from '../shared/types'
 
 /** 事件订阅：包一层 ipcRenderer.on，返回取消订阅函数（组件卸载时用） */
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -49,6 +49,9 @@ const api: NotebookApi = {
     create: (draft: NoteDraft) => invoke('notes:create', draft),
     update: (id: string, patch: NotePatch) => invoke('notes:update', id, patch),
     reclassify: (id: string) => invoke('notes:reclassify', id),
+    organizeAll: (opts?: { includeOrganized?: boolean }) => invoke('notes:organize-all', opts),
+    cancelOrganize: () => invoke('notes:cancel-organize'),
+    organizeStatus: () => invoke('notes:organize-status'),
     append: (id: string, text: string) => invoke('notes:append', id, text),
     merge: (ids: string[]) => invoke('notes:merge', ids),
     remove: (id: string) => invoke('notes:remove', id),
@@ -70,6 +73,10 @@ const api: NotebookApi = {
   },
   exporter: {
     markdown: () => invoke('export:markdown'),
+  },
+  importer: {
+    pick: () => invoke('import:pick'),
+    confirm: (root: string, rels: string[]) => invoke('import:confirm', root, rels),
   },
   asr: {
     ready: () => invoke('asr:ready'),
@@ -104,6 +111,7 @@ const api: NotebookApi = {
     settingsChanged: (cb) => subscribe<Settings>('event:settings-changed', cb),
     themeChanged: (cb) => subscribe<{ dark: boolean }>('event:theme-changed', cb),
     searchProgress: (cb) => subscribe<{ done: number; total: number }>('event:search-progress', cb),
+    organizeProgress: (cb) => subscribe<OrganizeBatchProgress>('event:organize-progress', cb),
     navigate: (cb) => subscribe<{ view?: string; noteId?: string }>('event:navigate', cb),
     updateStatus: (cb) => subscribe('event:update-status', cb),
     mcpStatus: (cb) => subscribe('event:mcp-status', cb),

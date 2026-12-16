@@ -10,6 +10,8 @@ export const useUiStore = defineStore('ui', () => {
   const focusSearchAt = ref(0)
   const scrollTopAt = ref(0)
   const showKeys = ref(false)
+  /** 导入预览弹窗是否打开 */
+  const importing = ref(false)
 
   const editing = computed(() => notes.all.find((n) => n.id === editingId.value) || null)
 
@@ -37,6 +39,14 @@ export const useUiStore = defineStore('ui', () => {
     scrollTopAt.value++
   }
 
+  function openImport(): void {
+    importing.value = true
+  }
+
+  function closeImport(): void {
+    importing.value = false
+  }
+
   return {
     editingId,
     editing,
@@ -44,11 +54,14 @@ export const useUiStore = defineStore('ui', () => {
     focusSearchAt,
     scrollTopAt,
     showKeys,
+    importing,
     edit,
     closeEdit,
     openCompose,
     closeCompose,
     focusSearch,
     scrollTop,
+    openImport,
+    closeImport,
   }
 })

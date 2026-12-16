@@ -113,10 +113,16 @@ async function exportAll(): Promise<void> {
         <span class="ai-label" :title="settings.data?.baseUrl || ''">{{ aiLabel }}</span>
         <Icon name="settings" />
       </button>
-      <button type="button" class="foot-btn" title="按分类导出全部笔记为 Markdown" aria-label="导出全部笔记" @click="exportAll">
-        <Icon name="download" />
-        <span>导出全部</span>
-      </button>
+      <div class="foot-btn-row">
+        <button type="button" class="foot-btn" title="导入本应用导出的 Markdown 文件夹" aria-label="导入笔记" @click="ui.openImport()">
+          <Icon name="upload" />
+          <span>导入</span>
+        </button>
+        <button type="button" class="foot-btn" title="按分类导出全部笔记为 Markdown" aria-label="导出全部笔记" @click="exportAll">
+          <Icon name="download" />
+          <span>导出全部</span>
+        </button>
+      </div>
     </div>
   </aside>
 </template>
