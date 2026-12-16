@@ -16,6 +16,30 @@ npm run pack:dir     # 只出免安装目录（调试用，启动快）
 
 首次 `npm install` 会触发 `electron-builder install-app-deps`（本项目无原生依赖，几乎瞬间完成）。
 
+## 分支与发布（GitHub Flow）
+
+只保留一个长期分支 `main`，所有改动走短期分支 + PR，合并后删除分支。
+
+1. 从最新 `main` 切分支：`git checkout main && git pull && git checkout -b feat/xxx`（修复用 `fix/xxx`）
+2. 提交并推送分支：`git push -u origin feat/xxx`
+3. 开 PR 到 `main`，等 CI（GitHub Actions `CI`：`npm run build`）通过后合并
+4. 需要发版时在 `main` 上打 tag：
+
+```bash
+npm version patch        # 或 minor / major；会改 package.json 并打 v0.1.1 等标签
+git push --follow-tags
+```
+
+推送 `v*` 标签后，Actions 的 `Release` 工作流会在 `windows-latest` 上云端打包 `典记-<version>-setup.exe`：
+
+- 自动创建 GitHub **Draft Release** 并上传安装包、`latest.yml`、`.blockmap`
+- 到仓库 Releases 页面检查后点击 **Publish release**，应用内自动更新即可发现新版本
+- 想完全自动发布，把 `electron-builder.yml` 里 `publish.releaseType` 改成 `release`
+
+也可以在 Actions 页面手动运行 `Release`（Run workflow）：只打包并把安装包传到本次运行的 Artifacts，不创建 Release。
+
+注意：`Release` 工作流用 `GITHUB_TOKEN` 发布，仓库需允许 Actions 读写（Settings → Actions → General → Workflow permissions 选 Read and write，或保持工作流里的 `permissions: contents: write`）。私有仓库在 GitHub Free 下每月有 2000 分钟额度，Windows 运行器按 2 倍计费。
+
 ## 目录结构
 
 ```
@@ -106,14 +130,7 @@ npm run import:utools                # 真正写入 %APPDATA%\dianji-desktop\not
 
 ## 自动更新
 
-`electron-builder.yml` 里的 `publish` 目前是 `null`，即「只检查不下载」。要真正能更新，填好 GitHub Releases 或自建静态源后改成：
-
-```yaml
-publish:
-  provider: github
-  owner: <你的账号>
-  repo: <仓库名>
-```
+`electron-builder.yml` 的 `publish` 已指向 GitHub Releases（`Mi-liu/dianji-desktop`）。安装包发布到 GitHub Releases（且已「Publish release」而非草稿）后，应用内「检查更新」即可通过 `electron-updater` 下载并提示重启安装。
 
 ## 已知边界
 

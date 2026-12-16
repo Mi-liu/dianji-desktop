@@ -34,6 +34,12 @@ nsis:
   shortcutName: 典记
   deleteAppDataOnUninstall: false
 
-# 自动更新的发布源：填好后把 provider 换成 github / generic，
-# electron-updater 才能检查到新版本（当前留空 = 只提示「未配置更新源」）。
-publish: null
+# 自动更新的发布源：GitHub Releases。
+# 推送 v* 标签后由 .github/workflows/release.yml 打包并上传安装包、latest.yml，
+# 应用内 electron-updater 从这里检查更新。releaseType 用 draft 便于发布前确认，
+# 如需完全自动发布可改为 release。
+publish:
+  provider: github
+  owner: Mi-liu
+  repo: dianji-desktop
+  releaseType: draft
