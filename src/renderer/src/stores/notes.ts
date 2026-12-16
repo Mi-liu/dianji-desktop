@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { ElMessage } from 'element-plus'
 import type { Note, NoteDraft, NotePatch, OrganizeBatchProgress } from '@shared/types'
@@ -6,12 +6,14 @@ import { api } from '../api'
 import { buildTree, inCategory } from '../utils/tree'
 import { useSettingsStore } from './settings'
 
-export type PaneView = 'detail' | 'status' | 'settings'
+export type PaneView = 'detail' | 'status' | 'settings' | 'trash'
 
 export const useNotesStore = defineStore('notes', () => {
   const settings = useSettingsStore()
 
   const all = ref<Note[]>([])
+  /** 回收站里的笔记（主进程按删除时间倒序返回） */
+  const trash = ref<Note[]>([])
   const loading = ref(false)
   const loadError = ref('')
   const view = ref<PaneView>('detail')
@@ -36,6 +38,14 @@ export const useNotesStore = defineStore('notes', () => {
   const checked = ref<string[]>([])
   const collapsed = ref<string[]>([])
 
+  /** 设为「永不保留」（0 天）时回收站入口隐藏，若正停在回收站页则回到详情页 */
+  watch(
+    () => settings.data?.trashRetentionDays,
+    (days) => {
+      if (Number(days) === 0 && view.value === 'trash') view.value = 'detail'
+    }
+  )
+
   /* ---------------- 派生数据 ---------------- */
 
   const sorted = computed(() => [...all.value].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)))
@@ -54,6 +64,7 @@ export const useNotesStore = defineStore('notes', () => {
   const pending = computed(() => sorted.value.filter((n) => n.aiPending === true))
   const failed = computed(() => sorted.value.filter((n) => !n.aiPending && !!n.aiError))
   const abnormalCount = computed(() => pending.value.length + failed.value.length)
+  const trashCount = computed(() => trash.value.length)
 
   const visible = computed<Note[]>(() => {
     if (searchActive.value) return searchNotes.value
@@ -84,13 +95,24 @@ export const useNotesStore = defineStore('notes', () => {
     loading.value = true
     loadError.value = ''
     try {
-      all.value = await api.notes.all()
+      const [list, trashed] = await Promise.all([api.notes.all(), api.notes.trash()])
+      all.value = list
+      trash.value = trashed
     } catch (e) {
       // 读取失败以前是静默吞掉的，界面表现为「0 条 + 分类空」，很像数据丢了
       loadError.value = String((e as Error)?.message || e)
       ElMessage.error(`读取笔记失败：${loadError.value}`)
     } finally {
       loading.value = false
+    }
+  }
+
+  /** 仅刷新回收站列表（删除 / 还原 / 过期清理后由事件触发） */
+  async function loadTrash(): Promise<void> {
+    try {
+      trash.value = await api.notes.trash()
+    } catch (e) {
+      console.warn('[dianji] 读取回收站失败', e)
     }
   }
 
@@ -212,6 +234,70 @@ export const useNotesStore = defineStore('notes', () => {
     return r.removed.length
   }
 
+  /* ---------------- 回收站 ---------------- */
+
+  async function restore(id: string): Promise<boolean> {
+    try {
+      const r = await api.notes.restore(id)
+      if (!r.ok || !r.note) {
+        ElMessage.error(r.error || '还原失败')
+        void loadTrash()
+        return false
+      }
+      trash.value = trash.value.filter((n) => n.id !== id)
+      upsert(r.note)
+      ElMessage.success('已还原到全部笔记')
+      return true
+    } catch (e) {
+      ElMessage.error(String((e as Error)?.message || e))
+      return false
+    }
+  }
+
+  async function restoreAll(): Promise<number> {
+    const ids = trash.value.map((n) => n.id)
+    if (!ids.length) return 0
+    try {
+      const r = await api.notes.restoreMany(ids)
+      if (r.failed.length) ElMessage.warning(`已还原 ${r.restored.length} 条，${r.failed.length} 条失败`)
+      else ElMessage.success(`已还原 ${r.restored.length} 条`)
+      await load()
+      void loadTrash()
+      return r.restored.length
+    } catch (e) {
+      ElMessage.error(String((e as Error)?.message || e))
+      return 0
+    }
+  }
+
+  async function purge(id: string): Promise<boolean> {
+    try {
+      const r = await api.notes.purge(id)
+      if (!r.ok) {
+        ElMessage.error(r.error || '彻底删除失败')
+        void loadTrash()
+        return false
+      }
+      trash.value = trash.value.filter((n) => n.id !== id)
+      ElMessage.success('已彻底删除')
+      return true
+    } catch (e) {
+      ElMessage.error(String((e as Error)?.message || e))
+      return false
+    }
+  }
+
+  async function emptyTrash(): Promise<number> {
+    try {
+      const r = await api.notes.emptyTrash()
+      trash.value = []
+      return r.purged
+    } catch (e) {
+      ElMessage.error(String((e as Error)?.message || e))
+      return 0
+    }
+  }
+
   async function retryAi(id: string): Promise<void> {
     try {
       const note = await api.notes.reclassify(id)
@@ -305,7 +391,7 @@ export const useNotesStore = defineStore('notes', () => {
     category.value = path
     tag.value = null
     if (searchActive.value) exitSearch()
-    view.value = view.value === 'settings' || view.value === 'status' ? 'detail' : view.value
+    view.value = view.value === 'settings' || view.value === 'status' || view.value === 'trash' ? 'detail' : view.value
   }
 
   function setTag(name: string | null): void {
@@ -358,6 +444,7 @@ export const useNotesStore = defineStore('notes', () => {
 
   function setView(next: PaneView): void {
     view.value = next
+    if (next === 'trash') void loadTrash()
   }
 
   /* ---------------- 主进程事件 ---------------- */
@@ -368,6 +455,9 @@ export const useNotesStore = defineStore('notes', () => {
     })
     window.api.on.noteRemoved(({ ids }) => {
       removeIds(ids)
+    })
+    window.api.on.trashChanged(() => {
+      void loadTrash()
     })
     window.api.on.notesReloaded(() => {
       void load()
@@ -394,6 +484,8 @@ export const useNotesStore = defineStore('notes', () => {
 
   return {
     all,
+    trash,
+    trashCount,
     loading,
     loadError,
     view,
@@ -425,6 +517,7 @@ export const useNotesStore = defineStore('notes', () => {
     scopeLabel,
     categoryCount,
     load,
+    loadTrash,
     upsert,
     removeIds,
     create,
@@ -436,6 +529,10 @@ export const useNotesStore = defineStore('notes', () => {
     merge,
     remove,
     removeChecked,
+    restore,
+    restoreAll,
+    purge,
+    emptyTrash,
     retryAi,
     retryAll,
     runSearch,

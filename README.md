@@ -1,6 +1,6 @@
-# AI 记事本 · 桌面版
+# 典记 · 桌面版
 
-随手记一句话，AI 自动归类打标；以后用一句话就能找回来。这是 uTools 插件版的重写，从「宿主插件」变成独立桌面应用。
+随手记一句话，AI 自动归档归类打标；以后用一句话就能找回来。这是 uTools 插件版的重写，从「宿主插件」变成独立桌面应用。
 
 技术栈：Electron 45 + Vue 3 + TypeScript + Vite（electron-vite）+ Element Plus + Pinia。
 
@@ -36,7 +36,7 @@ src/
 │  ├─ tray.ts            托盘菜单
 │  ├─ shortcuts.ts       全局快捷键（Alt+Space 唤起速记）
 │  ├─ updater.ts         electron-updater 检查更新
-│  └─ devshot.ts         开发自检截图（仅在设置 AINOTE_SHOT 时生效）
+│  └─ devshot.ts         开发自检截图（仅在设置 DIANJI_SHOT 时生效）
 ├─ preload/              contextBridge 暴露 window.api（唯一 IPC 出入口）
 ├─ renderer/             Vue 三栏工作台 + 速记浮窗两套页面
 └─ shared/               三端共用的类型与 API 契约
@@ -44,9 +44,10 @@ src/
 
 ## 数据放在哪
 
-- 笔记：`%APPDATA%\ai-notebook-desktop\notes\<id>.json`，一条一个文件，先写 `.tmp` 再 rename，写不坏。
-- 设置：`%APPDATA%\ai-notebook-desktop\settings.json`，API Key 只存这里，不上传。
+- 笔记：`%APPDATA%\dianji-desktop\notes\<id>.json`，一条一个文件，先写 `.tmp` 再 rename，写不坏。
+- 设置：`%APPDATA%\dianji-desktop\settings.json`，API Key 只存这里，不上传。
 - 备份/同步：直接拷 `notes` 目录即可（丢进坚果云/OneDrive 就是跨设备同步）。
+- 回收站：删除的笔记默认不立刻删文件，而是写入 `deletedAt` 留在 `notes` 目录；保留天数在「设置 → 数据」里单选（永不保留 / 5 天 / 15 天 / 30 天，默认 30 天），到期自动彻底删除。侧栏「回收站」里可以单条/全部还原、彻底删除或清空；列表、搜索、统计只包含未删除的笔记。选「永不保留」后删除不会进回收站（直接彻底删除、确认框会提示不可恢复），侧栏隐藏回收站入口，回收站里已有的笔记也会被清空。
 
 想先看看有数据的样子：把仓库里 `samples/*.json` 拷进 `notes` 目录再启动即可（5 条演示笔记，可随时删）。
 
@@ -57,7 +58,7 @@ utools.db 底层是 PouchDB（LevelDB），不能直接读文件，所以带了�
 ```bash
 npm i -D classic-level          # 只有迁移需要，不进打包产物
 npm run import:utools -- --dry-run   # 先看能导多少条
-npm run import:utools                # 真正写入 %APPDATA%\ai-notebook-desktop\notes
+npm run import:utools                # 真正写入 %APPDATA%\dianji-desktop\notes
 ```
 
 脚本做的事：
@@ -91,7 +92,7 @@ npm run import:utools                # 真正写入 %APPDATA%\ai-notebook-deskto
 ```json
 {
   "mcpServers": {
-    "ai-notebook": {
+    "dianji": {
       "type": "http",
       "url": "http://127.0.0.1:3777/mcp",
       "headers": { "x-mcp-key": "<设置里的 key>" }

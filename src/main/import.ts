@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ImportItem, ImportResult, ImportScanResult, Note } from '../shared/types'
-import { allNotes, getNote, putNote } from './store'
+import { allNotes, getNoteAny, putNote } from './store'
 import { loadSettings, normalizeCategoryPath, saveSettings } from './settings'
 import { normalizeTags } from './text'
 import { broadcast, EV } from './events'
@@ -11,7 +11,7 @@ import { broadcast, EV } from './events'
 /**
  * 导入本应用「导出全部为 Markdown」产出的目录。
  *
- * 导出结构：AI记事本-<时间戳>/<分类路径>/<时间>-<标题>.md，每条带 front matter
+ * 导出结构：典记-<时间戳>/<分类路径>/<时间>-<标题>.md，每条带 front matter
  * （title / category / summary / tags / keywords / createdAt / updatedAt）。
  * 导入时以 front matter 为准，缺失字段用文件名与相对目录兜底；导出时额外写出的
  * 一级标题与摘要引用块会被剥掉，只保留正文。
@@ -163,7 +163,8 @@ function parseMarkdown(raw: string, fallback: { title: string; category: string;
 /* ============================ 目录扫描 ============================ */
 
 function isExportRootName(name: string): boolean {
-  return /^AI记事本-/.test(name)
+  // 同时认旧版（AI记事本-）与现版（典记-）导出的目录，保证历史备份还能导回来
+  return /^(AI记事本|典记)-/.test(name)
 }
 
 function hasIndexFile(dir: string): boolean {
@@ -275,7 +276,7 @@ function noteSignature(n: Note): string {
 /** 弹出目录选择框并扫描，只返回预览数据，不写库 */
 export async function pickImport(win?: BrowserWindow | null): Promise<ImportScanResult> {
   const opts = {
-    title: '选择要导入的导出文件夹（AI记事本-…）',
+    title: '选择要导入的导出文件夹（典记-…）',
     properties: ['openDirectory'] as Array<'openDirectory'>,
   }
   const picked = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
@@ -325,7 +326,7 @@ export async function pickImport(win?: BrowserWindow | null): Promise<ImportScan
 
 function makeId(): string {
   let id = `note/${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-  for (let i = 0; i < 5 && getNote(id); i++) id = `note/${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  for (let i = 0; i < 5 && getNoteAny(id); i++) id = `note/${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
   return id
 }
 

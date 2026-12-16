@@ -1,6 +1,6 @@
 import type { AiStatus, Note, NoteDraft, NotePatch, OrganizeAllResult, OrganizeBatchProgress } from '../shared/types'
-import { allNotes, deleteNoteFile, getNote, putNote } from './store'
-import { normalizeCategoryPath } from './settings'
+import { allNotes, deleteNoteFile, getNote, getNoteAny, putNote, trashedNotes } from './store'
+import { loadSettings, normalizeCategoryPath } from './settings'
 import { fmtDateTime, deriveTitle, guessKeywords, normalizeTags, stripTitleCategoryPrefix, uniqList } from './text'
 import { classify, organizeText, aiConfigured, ORGANIZE_MAX_CHARS } from './ai'
 import { broadcast, EV } from './events'
@@ -284,11 +284,34 @@ async function runOrganizeBatch(targets: Note[]): Promise<void> {
   finishOrganizeBatch()
 }
 
+/* ============================ 回收站 ============================ */
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const TRASH_CLEANUP_INTERVAL_MS = 30 * 60 * 1000
+
+/**
+ * 删除一条笔记：
+ * - 默认移入回收站（只写 deletedAt，文件保留），到期自动清理、手动「彻底删除 / 清空回收站」时才真正删文件；
+ * - 保留天数设为 0（永不保留）时直接彻底删除文件，不进回收站。
+ */
 export function removeNote(id: string): { ok: boolean; error?: string } {
   const doc = getNote(id)
   if (!doc) return { ok: false, error: '笔记不存在' }
-  deleteNoteFile(id)
+  if (loadSettings().trashRetentionDays === 0) {
+    deleteNoteFile(id)
+    broadcast(EV.noteRemoved, { ids: [id] })
+    return { ok: true }
+  }
+  const now = Date.now()
+  putNote({
+    ...doc,
+    deletedAt: now,
+    // 后台归类任务在笔记进回收站后会自行停止，回收站里不保留「归类中」状态
+    aiPending: false,
+    updatedAt: Math.max(now, (Number(doc.updatedAt) || 0) + 1),
+  })
   broadcast(EV.noteRemoved, { ids: [id] })
+  broadcast(EV.trashChanged, {})
   return { ok: true }
 }
 
@@ -303,6 +326,109 @@ export function removeNotes(ids: string[]): { ok: boolean; removed: string[]; fa
     else failed.push({ id, error: r.error || '删除失败' })
   }
   return { ok: removed.length > 0, removed, failed }
+}
+
+/** 回收站列表（最近删除的在前） */
+export function trashList(): Note[] {
+  return trashedNotes()
+}
+
+/** 从回收站还原一条笔记：清掉 deletedAt，重新出现在全部笔记里 */
+export function restoreNote(id: string): { ok: boolean; note?: Note; error?: string } {
+  const doc = getNoteAny(id)
+  if (!doc) return { ok: false, error: '笔记不存在' }
+  if (!doc.deletedAt) return { ok: false, error: '这条笔记不在回收站里' }
+  const now = Date.now()
+  const next: Note = {
+    ...doc,
+    aiPending: false,
+    updatedAt: Math.max(now, (Number(doc.updatedAt) || 0) + 1),
+  }
+  delete next.deletedAt
+  const saved = putNote(next)
+  emitNote(saved, 'created')
+  broadcast(EV.trashChanged, {})
+  return { ok: true, note: saved }
+}
+
+export function restoreNotes(ids: string[]): { ok: boolean; restored: string[]; failed: Array<{ id: string; error: string }> } {
+  const list = uniqList(ids)
+  if (!list.length) throw new Error('请先勾选要还原的笔记')
+  const restored: string[] = []
+  const failed: Array<{ id: string; error: string }> = []
+  for (const id of list) {
+    const r = restoreNote(id)
+    if (r.ok) restored.push(id)
+    else failed.push({ id, error: r.error || '还原失败' })
+  }
+  return { ok: restored.length > 0, restored, failed }
+}
+
+/** 彻底删除回收站里的一条笔记（不可恢复；正常笔记不允许走这里） */
+export function purgeNote(id: string): { ok: boolean; error?: string } {
+  const doc = getNoteAny(id)
+  if (!doc) return { ok: false, error: '笔记不存在' }
+  if (!doc.deletedAt) return { ok: false, error: '只能彻底删除回收站里的笔记' }
+  deleteNoteFile(id)
+  broadcast(EV.trashChanged, {})
+  return { ok: true }
+}
+
+export function purgeNotes(ids: string[]): { ok: boolean; purged: string[]; failed: Array<{ id: string; error: string }> } {
+  const list = uniqList(ids)
+  if (!list.length) return { ok: false, purged: [], failed: [] }
+  const purged: string[] = []
+  const failed: Array<{ id: string; error: string }> = []
+  for (const id of list) {
+    const r = purgeNote(id)
+    if (r.ok) purged.push(id)
+    else failed.push({ id, error: r.error || '彻底删除失败' })
+  }
+  return { ok: purged.length > 0, purged, failed }
+}
+
+/** 清空回收站：永久删除所有已删除笔记 */
+export function emptyTrash(): { ok: boolean; purged: number } {
+  const list = trashedNotes()
+  let purged = 0
+  for (const n of list) {
+    if (deleteNoteFile(n.id)) purged++
+  }
+  if (purged) broadcast(EV.trashChanged, {})
+  return { ok: true, purged }
+}
+
+/**
+ * 清理超过保留天数的回收站笔记；保留天数为 0（永不保留）时清空全部回收站笔记。
+ * 返回实际彻底删除的数量；有删除时通知界面刷新回收站并轻提示。
+ */
+export function purgeExpiredTrash(now = Date.now()): { purged: number; ids: string[] } {
+  const days = loadSettings().trashRetentionDays
+  const cutoff = now - days * DAY_MS
+  const ids: string[] = []
+  for (const n of trashedNotes()) {
+    const at = Number(n.deletedAt) || 0
+    if (at > 0 && at <= cutoff && deleteNoteFile(n.id)) ids.push(n.id)
+  }
+  if (ids.length) {
+    broadcast(EV.trashChanged, {})
+    const message =
+      days === 0
+        ? `已按「永不保留」设置彻底删除回收站里的 ${ids.length} 条笔记`
+        : `回收站已自动清理 ${ids.length} 条过期笔记`
+    broadcast(EV.toast, { type: 'info', message })
+  }
+  return { purged: ids.length, ids }
+}
+
+let trashCleanupTimer: ReturnType<typeof setInterval> | null = null
+
+/** 启动时清理一次，之后每 30 分钟检查一次；重复调用安全 */
+export function startTrashCleanup(): void {
+  purgeExpiredTrash()
+  if (trashCleanupTimer) return
+  trashCleanupTimer = setInterval(() => purgeExpiredTrash(), TRASH_CLEANUP_INTERVAL_MS)
+  trashCleanupTimer.unref?.()
 }
 
 export function markAiFailed(id: string, message: unknown): Note {

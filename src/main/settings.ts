@@ -107,6 +107,32 @@ const DEFAULTS: Settings = {
   mcpKey: '',
   autoUpdate: true,
   windowBounds: null,
+  trashRetentionDays: 30,
+}
+
+const TRASH_DAYS_DEFAULT = 30
+const TRASH_DAYS_ALLOWED = [0, 5, 15, 30] as const
+
+/**
+ * 0 表示「永不保留」：删除时不进回收站，直接彻底删除。
+ * 非 0 只接受 5 / 15 / 30；旧版本保存的其他天数就近对齐到可选值。
+ */
+function normalizeTrashRetentionDays(input: unknown): number {
+  if (input === null || input === undefined || input === '') return TRASH_DAYS_DEFAULT
+  const n = Math.floor(Number(input))
+  if (!Number.isFinite(n)) return TRASH_DAYS_DEFAULT
+  if (n <= 0) return 0
+  let best: number = TRASH_DAYS_DEFAULT
+  let bestDiff = Infinity
+  for (const d of TRASH_DAYS_ALLOWED) {
+    if (d === 0) continue
+    const diff = Math.abs(d - n)
+    if (diff < bestDiff) {
+      best = d
+      bestDiff = diff
+    }
+  }
+  return best
 }
 
 let cache: Settings | null = null
@@ -142,7 +168,7 @@ export function loadSettings(): Settings {
     const file = settingsFile()
     if (fs.existsSync(file)) saved = JSON.parse(fs.readFileSync(file, 'utf8')) || {}
   } catch (e) {
-    console.warn('[ai-notebook] 读取设置失败', e)
+    console.warn('[dianji] 读取设置失败', e)
   }
   const merged = { ...DEFAULTS, ...saved } as Settings
   merged.categories = normalizeCategories(merged.categories)
@@ -153,6 +179,7 @@ export function loadSettings(): Settings {
   if (!isValidTheme(merged.theme, merged.customThemes)) merged.theme = 'blue'
   if (!merged.mcpKey) merged.mcpKey = 'nb_' + crypto.randomBytes(12).toString('hex')
   if (!merged.sessionId) merged.sessionId = 'ses_' + crypto.randomBytes(12).toString('hex')
+  merged.trashRetentionDays = normalizeTrashRetentionDays(merged.trashRetentionDays)
   cache = merged
   return merged
 }
@@ -168,6 +195,7 @@ export function saveSettings(patch: Partial<Settings>): Settings {
   next.mcpPort = Number.isFinite(port) && port > 1024 && port < 65536 ? Math.floor(port) : 3777
   const timeout = Number(next.timeoutMs)
   next.timeoutMs = Number.isFinite(timeout) && timeout >= 3000 ? Math.floor(timeout) : 25000
+  next.trashRetentionDays = normalizeTrashRetentionDays(next.trashRetentionDays)
   cache = next
   try {
     fs.mkdirSync(dataDir(), { recursive: true })
@@ -176,7 +204,7 @@ export function saveSettings(patch: Partial<Settings>): Settings {
     fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8')
     fs.renameSync(tmp, file)
   } catch (e) {
-    console.error('[ai-notebook] 保存设置失败', e)
+    console.error('[dianji] 保存设置失败', e)
     throw new Error('保存设置失败：' + ((e as Error)?.message || e))
   }
   return next

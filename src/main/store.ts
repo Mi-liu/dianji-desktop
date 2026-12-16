@@ -10,6 +10,10 @@ import type { Note } from '../shared/types'
  * 为什么不用 SQLite：桌面版首版要零原生依赖、目录可直接备份/同步，
  * 而笔记正文本来就是「读全量进内存做检索」的用法（几千条几十毫秒）。
  * 单文件写入是原子的（先写 .tmp 再 rename），不会写坏库。
+ *
+ * 回收站：默认删除不立刻删文件，而是写入 deletedAt 留在原目录；allNotes() 只返回
+ * 未删除的笔记，trashedNotes() 返回回收站里的，超过保留天数再由 notes.ts 清掉。
+ * 保留天数设为 0（永不保留）时，notes.ts 会直接删文件，不产生 deletedAt。
  */
 
 let cache = new Map<string, Note>()
@@ -31,14 +35,14 @@ function ensureLoaded(): void {
   try {
     fs.mkdirSync(dir, { recursive: true })
   } catch (e) {
-    console.error('[ai-notebook] 无法创建笔记目录', e)
+    console.error('[dianji] 无法创建笔记目录', e)
     return
   }
   let files: string[] = []
   try {
     files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'))
   } catch (e) {
-    console.error('[ai-notebook] 读取笔记目录失败', e)
+    console.error('[dianji] 读取笔记目录失败', e)
     return
   }
   for (const file of files) {
@@ -48,13 +52,13 @@ function ensureLoaded(): void {
       if (!note || !note.id || !note.text) continue
       cache.set(note.id, normalizeNote(note))
     } catch (e) {
-      console.warn('[ai-notebook] 跳过损坏的笔记文件', file, e)
+      console.warn('[dianji] 跳过损坏的笔记文件', file, e)
     }
   }
 }
 
 function normalizeNote(note: Note): Note {
-  return {
+  const out: Note = {
     ...note,
     title: note.title || '无标题',
     category: note.category || '未分类',
@@ -68,14 +72,36 @@ function normalizeNote(note: Note): Note {
     createdAt: Number(note.createdAt) || Date.now(),
     updatedAt: Number(note.updatedAt) || Number(note.createdAt) || Date.now(),
   }
+  const deletedAt = Number(note.deletedAt)
+  if (Number.isFinite(deletedAt) && deletedAt > 0) out.deletedAt = deletedAt
+  else delete out.deletedAt
+  return out
 }
 
+/** 正常笔记（不含回收站里的） */
 export function allNotes(): Note[] {
   ensureLoaded()
-  return [...cache.values()]
+  return [...cache.values()].filter((n) => !n.deletedAt)
 }
 
+/** 回收站里的笔记，最近删除的在前 */
+export function trashedNotes(): Note[] {
+  ensureLoaded()
+  return [...cache.values()]
+    .filter((n) => Boolean(n.deletedAt))
+    .sort((a, b) => (Number(b.deletedAt) || 0) - (Number(a.deletedAt) || 0))
+}
+
+/** 只取正常笔记；回收站里的笔记对普通读写（编辑、追加、检索）不可见 */
 export function getNote(id: string): Note | null {
+  ensureLoaded()
+  if (!id) return null
+  const note = cache.get(String(id))
+  return note && !note.deletedAt ? note : null
+}
+
+/** 连同回收站一起查找（还原 / 彻底删除 / 清理时用） */
+export function getNoteAny(id: string): Note | null {
   ensureLoaded()
   if (!id) return null
   return cache.get(String(id)) || null
@@ -94,26 +120,30 @@ export function putNote(note: Note): Note {
   return clean
 }
 
+/** 彻底删除笔记文件（回收站清空 / 过期清理 / 还原后再次删除时由 notes.ts 调用） */
 export function deleteNoteFile(id: string): boolean {
   ensureLoaded()
   const existed = cache.delete(String(id))
   try {
     fs.rmSync(path.join(notesDir(), fileNameOf(id) + '.json'), { force: true })
   } catch (e) {
-    console.warn('[ai-notebook] 删除笔记文件失败', id, e)
+    console.warn('[dianji] 删除笔记文件失败', id, e)
   }
   return existed
 }
 
+/** 正常笔记数量（不含回收站） */
 export function noteCount(): number {
   ensureLoaded()
-  return cache.size
+  let n = 0
+  for (const note of cache.values()) if (!note.deletedAt) n++
+  return n
 }
 
-/** 外部改动了 notes 目录时（比如用户手动删文件）重新加载 */
+/** 外部改动了 notes 目录时（比如用户手动删文件）重新加载；返回正常笔记数量 */
 export function reloadNotes(): number {
   cache = new Map()
   loaded = false
   ensureLoaded()
-  return cache.size
+  return noteCount()
 }

@@ -1,6 +1,6 @@
-appId: com.ainote.desktop
-productName: AI记事本
-copyright: Copyright © 2026 AI 记事本
+appId: com.dianji.desktop
+productName: 典记
+copyright: Copyright © 2026 典记
 
 directories:
   buildResources: build
@@ -31,7 +31,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: AI记事本
+  shortcutName: 典记
   deleteAppDataOnUninstall: false
 
 # 自动更新的发布源：填好后把 provider 换成 github / generic，

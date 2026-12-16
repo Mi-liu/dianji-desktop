@@ -15,6 +15,7 @@ export function broadcast(channel: string, payload?: unknown): void {
 export const EV = {
   noteChanged: 'event:note-changed',
   noteRemoved: 'event:note-removed',
+  trashChanged: 'event:trash-changed',
   notesReloaded: 'event:notes-reloaded',
   settingsChanged: 'event:settings-changed',
   themeChanged: 'event:theme-changed',

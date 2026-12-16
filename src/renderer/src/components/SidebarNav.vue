@@ -12,6 +12,11 @@ const settings = useSettingsStore()
 const ui = useUiStore()
 
 const total = computed(() => notes.all.length)
+/** 保留天数设为 0（永不保留）时删除不进回收站，隐藏侧栏入口 */
+const trashEnabled = computed(() => {
+  const n = Number(settings.data?.trashRetentionDays)
+  return !Number.isFinite(n) || n > 0
+})
 const aiLabel = computed(() => {
   if (!settings.data) return 'AI 状态'
   return settings.aiReady ? `${settings.data.model || 'AI'} · 已就绪` : 'AI 未配置'
@@ -44,6 +49,10 @@ function openStatus(): void {
   notes.setView('status')
 }
 
+function openTrash(): void {
+  notes.setView('trash')
+}
+
 function openSettings(): void {
   notes.setView('settings')
 }
@@ -73,7 +82,12 @@ async function exportAll(): Promise<void> {
 
     <div class="left-scroll">
       <div class="nav-section">
-        <button type="button" class="sys-nav-item" :class="{ active: !notes.category && !notes.tag && notes.view !== 'status' }" @click="allNotes">
+        <button
+          type="button"
+          class="sys-nav-item"
+          :class="{ active: !notes.category && !notes.tag && notes.view !== 'status' && notes.view !== 'trash' }"
+          @click="allNotes"
+        >
           <Icon name="files" />
           <span class="nm">全部笔记</span>
           <span class="n">{{ total }}</span>
@@ -82,6 +96,11 @@ async function exportAll(): Promise<void> {
           <Icon name="clock" />
           <span class="nm">待归类 / 异常</span>
           <span class="n">{{ notes.abnormalCount }}</span>
+        </button>
+        <button v-if="trashEnabled" type="button" class="sys-nav-item" :class="{ active: notes.view === 'trash' }" @click="openTrash">
+          <Icon name="trash" />
+          <span class="nm">回收站</span>
+          <span class="n">{{ notes.trashCount }}</span>
         </button>
       </div>
 

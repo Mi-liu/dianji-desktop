@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { Note } from '@shared/types'
 import { useNotesStore } from '../stores/notes'
+import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import { useVoice } from '../composables/useVoice'
 import { charCount, fmtDateTime } from '../utils/format'
@@ -12,8 +13,16 @@ import Icon from './Icon.vue'
 const props = defineProps<{ note: Note }>()
 
 const notes = useNotesStore()
+const settings = useSettingsStore()
 const ui = useUiStore()
 const voice = useVoice()
+
+const retentionDays = computed(() => {
+  const n = Number(settings.data?.trashRetentionDays)
+  return Number.isFinite(n) ? n : 30
+})
+/** 保留天数 > 0 时删除进回收站；0 表示「永不保留」，直接彻底删除 */
+const trashEnabled = computed(() => retentionDays.value > 0)
 
 const appendText = ref('')
 const appending = ref(false)
@@ -62,17 +71,29 @@ async function doReclassify(): Promise<void> {
 
 async function doDelete(): Promise<void> {
   try {
-    await ElMessageBox.confirm(`确定删除《${props.note.title}》？删除后不可恢复。`, '确认删除', {
-      type: 'warning',
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      confirmButtonClass: 'el-button--danger',
-    })
+    if (trashEnabled.value) {
+      await ElMessageBox.confirm(
+        `确定将《${props.note.title}》移入回收站？${retentionDays.value} 天内可随时还原。`,
+        '移入回收站',
+        { type: 'warning', confirmButtonText: '移入回收站', cancelButtonText: '取消' }
+      )
+    } else {
+      await ElMessageBox.confirm(
+        `确定删除《${props.note.title}》？当前设置为「永不保留」，删除后不可恢复。`,
+        '确认删除',
+        {
+          type: 'warning',
+          confirmButtonText: '删除',
+          cancelButtonText: '取消',
+          confirmButtonClass: 'el-button--danger',
+        }
+      )
+    }
   } catch {
     return
   }
   await notes.remove(props.note.id)
-  ElMessage.success('已删除')
+  ElMessage.success(trashEnabled.value ? '已移入回收站' : '已删除')
 }
 
 async function doAppend(): Promise<void> {

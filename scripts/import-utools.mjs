@@ -157,7 +157,11 @@ function toNote(doc) {
 function targetNotesDir() {
   if (OUT_DIR) return OUT_DIR
   const base = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
-  return path.join(base, 'ai-notebook-desktop', 'notes')
+  const current = path.join(base, 'dianji-desktop', 'notes')
+  const legacy = path.join(base, 'ai-notebook-desktop', 'notes')
+  // 新版本首次启动后会自动把旧目录迁移到 dianji-desktop；旧目录还在时兜底，别导错地方
+  if (!fs.existsSync(path.dirname(current)) && fs.existsSync(legacy)) return legacy
+  return current
 }
 
 async function main() {
@@ -233,7 +237,7 @@ async function main() {
   }
 
   log(`\n完成：写入 ${written} 条，跳过已存在 ${skipped} 条`)
-  log('重启「AI 记事本」就能看到导入的笔记。原 utools.db 没有被改动。')
+  log('重启「典记」就能看到导入的笔记。原 utools.db 没有被改动。')
 }
 
 main().catch((e) => {

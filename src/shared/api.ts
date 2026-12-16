@@ -60,6 +60,15 @@ export interface NotebookApi {
     merge(ids: string[]): Promise<{ ok: true; note: Note; removed: string[] }>
     remove(id: string): Promise<{ ok: boolean; error?: string }>
     removeMany(ids: string[]): Promise<{ ok: boolean; removed: string[]; failed: Array<{ id: string; error: string }> }>
+    /** 回收站列表（最近删除的在前） */
+    trash(): Promise<Note[]>
+    restore(id: string): Promise<{ ok: boolean; note?: Note; error?: string }>
+    restoreMany(ids: string[]): Promise<{ ok: boolean; restored: string[]; failed: Array<{ id: string; error: string }> }>
+    /** 彻底删除回收站里的一条笔记 */
+    purge(id: string): Promise<{ ok: boolean; error?: string }>
+    purgeMany(ids: string[]): Promise<{ ok: boolean; purged: string[]; failed: Array<{ id: string; error: string }> }>
+    /** 清空回收站 */
+    emptyTrash(): Promise<{ ok: boolean; purged: number }>
     markAiFailed(id: string, message: string): Promise<Note>
     aiStatus(): Promise<AiStatus>
     stats(): Promise<Stats & { tags: TagCount[] }>
@@ -113,6 +122,8 @@ export interface NotebookApi {
   on: {
     noteChanged(cb: (p: { kind: 'created' | 'updated'; note: Note }) => void): () => void
     noteRemoved(cb: (p: { ids: string[] }) => void): () => void
+    /** 回收站内容变化（删除 / 还原 / 彻底删除 / 过期清理） */
+    trashChanged(cb: () => void): () => void
     notesReloaded(cb: (p: { total: number }) => void): () => void
     settingsChanged(cb: (s: Settings) => void): () => void
     themeChanged(cb: (p: { dark: boolean }) => void): () => void

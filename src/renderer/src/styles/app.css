@@ -2055,6 +2055,24 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
   margin-left: 4px;
 }
 
+/* 回收站 */
+.trash-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.trash-card .meta {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.trash-card .excerpt {
+  color: var(--fg-secondary);
+}
+
 /* 设置 */
 .field {
   display: flex;
@@ -2081,6 +2099,34 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
    组内每一项用发丝线分隔，形成「分组 - 条目」两级节奏，避免所有控件糊成一片 */
 .settings-pane {
   background: var(--bg-window);
+}
+
+/* 设置页顶部标题与保存按钮用 CSS sticky 吸顶，仅滚动吸住后才出现半透明模糊、分隔线与投影 */
+.settings-pane .pane-scroll {
+  padding-top: 0;
+}
+
+.settings-head {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: 0 -40px;
+  padding: 24px 40px 12px;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.settings-head.is-stuck {
+  border-bottom-color: var(--line-faint);
+  background: color-mix(in srgb, var(--bg-window) 84%, transparent);
+  box-shadow: 0 8px 20px -12px rgba(12, 15, 22, 0.3);
+  backdrop-filter: blur(10px) saturate(1.15);
+}
+
+.settings-head .pane-head {
+  max-width: var(--measure-form);
+  margin: 0 auto;
 }
 
 .settings-section {
@@ -2533,6 +2579,12 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
   .detail-scroll,
   .append-dock,
   .pane-scroll {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .settings-head {
+    margin-left: -24px;
+    margin-right: -24px;
     padding-left: 24px;
     padding-right: 24px;
   }

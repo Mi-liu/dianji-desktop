@@ -10,7 +10,7 @@ import { searchLocal } from './search'
 
 /**
  * 内置 MCP 服务（Streamable HTTP）：让 Claude Code / Codex / Cursor 之类的客户端
- * 通过 http://127.0.0.1:<port>/mcp + x-mcp-key 直接读写这个记事本。
+ * 通过 http://127.0.0.1:<port>/mcp + x-mcp-key 直接读写典记里的笔记。
  */
 
 const PROTOCOL_VERSION = '2025-06-18'
@@ -38,7 +38,7 @@ const TOOLS = [
   {
     name: 'search_notes',
     description:
-      '在用户的「AI 记事本」里按关键词或问题检索笔记，返回相关笔记的 id、标题、分类、标签、摘要和命中片段（excerpt）。当用户提到「我之前记过…」「帮我找一下…」「这个事有没有记录」，或者想让当前工作参考以前整理的资料时使用。需要完整正文时，再用 get_note 按 id 读取。',
+      '在用户的「典记」里按关键词或问题检索笔记，返回相关笔记的 id、标题、分类、标签、摘要和命中片段（excerpt）。当用户提到「我之前记过…」「帮我找一下…」「这个事有没有记录」，或者想让当前工作参考以前整理的资料时使用。需要完整正文时，再用 get_note 按 id 读取。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -79,7 +79,7 @@ const TOOLS = [
   },
   {
     name: 'list_categories',
-    description: '列出用户记事本的分类树、每类笔记数量和常用标签，用来先了解资料都分布在哪些方向，再决定查什么。',
+    description: '列出用户典记里的分类树、每类笔记数量和常用标签，用来先了解资料都分布在哪些方向，再决定查什么。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -97,7 +97,7 @@ const TOOLS = [
   {
     name: 'save_note',
     description:
-      '把一段文本存进用户的 AI 记事本：自动分类、打标签、生成摘要。传了 category / tags 时以传入值为准（适合把当前项目的结论精确归档到指定分类），没传才交给 AI 归类。',
+      '把一段文本存进用户的典记：自动分类归档、打标签、生成摘要。传了 category / tags 时以传入值为准（适合把当前项目的结论精确归档到指定分类），没传才交给 AI 归类。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -139,7 +139,7 @@ const TOOLS = [
   },
   {
     name: 'delete_note',
-    description: '删除一条笔记（没有回收站，不可恢复）。只在用户明确要求删除时调用；调用前先用 get_note 确认标题和内容是不是那一条。',
+    description: '删除一条笔记（移入回收站，可在应用内回收站还原，超过保留天数后自动彻底删除）。只在用户明确要求删除时调用；调用前先用 get_note 确认标题和内容是不是那一条。',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'string', description: '要删除的笔记 id' } },
@@ -352,15 +352,27 @@ async function handleRpc(msg: RpcRequest): Promise<Record<string, unknown> | nul
       return ok({
         protocolVersion: asked || PROTOCOL_VERSION,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'ai-notebook', version: '1.0.0' },
+        serverInfo: { name: 'dianji', version: '1.0.0' },
         instructions:
-          '这是用户的私人 AI 记事本。推荐用法链：list_categories（可选）→ search_notes 定位 → get_note 读全文。写入用 save_note / append_note，删除前先用 get_note 确认。',
+          '这是用户的私人典记（会自己归档的笔记库）。推荐用法链：list_categories（可选）→ search_notes 定位 → get_note 读全文。写入用 save_note / append_note，删除前先用 get_note 确认。',
       })
     }
     case 'ping':
       return ok({})
-    case 'tools/list':
-      return ok({ tools: TOOLS })
+    case 'tools/list': {
+      const neverKeep = loadSettings().trashRetentionDays === 0
+      const tools = TOOLS.map((t) =>
+        t.name === 'delete_note'
+          ? {
+              ...t,
+              description: neverKeep
+                ? '彻底删除一条笔记（当前应用设置为「永不保留」，删除后不可恢复）。只在用户明确要求删除时调用；调用前先用 get_note 确认标题和内容是不是那一条。'
+                : '删除一条笔记（移入回收站，可在应用内回收站还原，超过保留天数后自动彻底删除）。只在用户明确要求删除时调用；调用前先用 get_note 确认标题和内容是不是那一条。',
+            }
+          : t
+      )
+      return ok({ tools })
+    }
     case 'tools/call': {
       const params = (msg.params || {}) as Record<string, unknown>
       const name = String(params.name || '')
@@ -542,7 +554,7 @@ export function mcpConnectionInfo(): Record<string, unknown> {
   const cfg = loadSettings()
   return {
     mcpServers: {
-      'ai-notebook': {
+      'dianji': {
         type: 'http',
         url: `http://127.0.0.1:${cfg.mcpPort}/mcp`,
         headers: { 'x-mcp-key': cfg.mcpKey },

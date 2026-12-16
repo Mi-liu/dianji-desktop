@@ -37,14 +37,28 @@ const form = reactive<Settings>({
   mcpKey: '',
   autoUpdate: true,
   windowBounds: null,
+  trashRetentionDays: 30,
 })
 
 const saving = ref(false)
+const headStuck = ref(false)
+
+function onPaneScroll(e: Event): void {
+  headStuck.value = (e.target as HTMLElement).scrollTop > 2
+}
 const testing = ref(false)
 const loadingModels = ref(false)
 const extraModels = ref<string[]>([])
 const catInput = ref('')
 const asrReady = computed(() => form.asrProvider !== 'off')
+
+/** 回收站保留天数单选：0 = 永不保留（删除不进回收站，直接彻底删除） */
+const trashOptions = [
+  { value: 0, label: '永不保留' },
+  { value: 5, label: '5 天' },
+  { value: 15, label: '15 天' },
+  { value: 30, label: '30 天' },
+]
 
 /** 只描述「字段是否齐全」，不代表接口连通（真实结果由 toast 报告） */
 const aiState = computed(() => {
@@ -184,12 +198,14 @@ async function checkUpdate(): Promise<void> {
 
 <template>
   <section class="right-pane settings-pane">
-    <div class="pane-scroll">
-      <div class="pane-wrap">
+    <div class="pane-scroll" @scroll.passive="onPaneScroll">
+      <div class="settings-head" :class="{ 'is-stuck': headStuck }">
         <div class="pane-head">
           <h2><Icon name="settings" /><span>设置</span></h2>
           <el-button type="primary" size="small" :loading="saving" @click="save">保存设置</el-button>
         </div>
+      </div>
+      <div class="pane-wrap">
 
         <!-- 外观 -->
         <div class="settings-section">
@@ -377,7 +393,7 @@ async function checkUpdate(): Promise<void> {
             <div class="setting-row">
               <div class="setting-main">
                 <span class="setting-title">开机自启</span>
-                <span class="setting-desc">登录系统后自动启动 AI 记事本</span>
+                <span class="setting-desc">登录系统后自动启动典记</span>
               </div>
               <div class="setting-ctl">
                 <el-switch v-model="form.launchAtLogin" aria-label="开机自启" />
@@ -454,9 +470,34 @@ async function checkUpdate(): Promise<void> {
         <div class="settings-section">
           <div class="section-head">
             <h3>数据</h3>
-            <p class="section-desc">笔记目录备份、导入导出与版本信息。</p>
+            <p class="section-desc">回收站保留策略、笔记目录备份、导入导出与版本信息。</p>
           </div>
           <div class="settings-card">
+            <div class="setting-row">
+              <div class="setting-main">
+                <span class="setting-title">回收站保留天数</span>
+                <span class="setting-desc">
+                  删除的笔记先放进回收站，超过所选天数后自动彻底删除；选「永不保留」则删除时不进回收站、直接彻底删除。
+                  点「保存设置」后生效，调小后立即清理已超期笔记
+                </span>
+              </div>
+              <div class="setting-ctl">
+                <div class="seg seg-lg" role="radiogroup" aria-label="回收站保留天数">
+                  <button
+                    v-for="o in trashOptions"
+                    :key="o.value"
+                    type="button"
+                    role="radio"
+                    :aria-checked="form.trashRetentionDays === o.value"
+                    class="seg-btn"
+                    :class="{ on: form.trashRetentionDays === o.value }"
+                    @click="form.trashRetentionDays = o.value"
+                  >
+                    {{ o.label }}
+                  </button>
+                </div>
+              </div>
+            </div>
             <div class="setting">
               <div class="row">
                 <el-button @click="openDataDir">打开数据目录</el-button>
@@ -464,13 +505,13 @@ async function checkUpdate(): Promise<void> {
                 <el-button @click="ui.openImport()">导入 Markdown</el-button>
               </div>
               <div class="note">
-                导入时选择之前导出的 <code>AI记事本-…</code> 文件夹，可先预览再勾选要导入的笔记。
+                导入时选择之前导出的 <code>典记-…</code>（或旧版 <code>AI记事本-…</code>）文件夹，可先预览再勾选要导入的笔记。
                 笔记按「一条一个 JSON」存在 <span class="kv-inline-note">{{ settings.info?.dataDir }}/notes</span>，
                 备份或同步整个目录即可。
               </div>
             </div>
             <div class="setting-meta">
-              <span>AI 记事本 {{ settings.info?.version }}</span>
+              <span>典记 {{ settings.info?.version }}</span>
               <span>Electron {{ settings.info?.electron }}</span>
               <span>Node {{ settings.info?.node }}</span>
             </div>

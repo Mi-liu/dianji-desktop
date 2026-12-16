@@ -10,6 +10,7 @@ import DetailPane from './components/DetailPane.vue'
 import ComposeDialog from './components/ComposeDialog.vue'
 import StatusPane from './components/StatusPane.vue'
 import SettingsPane from './components/SettingsPane.vue'
+import TrashPane from './components/TrashPane.vue'
 import EditDialog from './components/EditDialog.vue'
 import ImportDialog from './components/ImportDialog.vue'
 import Icon from './components/Icon.vue'
@@ -120,8 +121,8 @@ function onKeydown(e: KeyboardEvent): void {
     return
   }
 
-  // 表单页 / 状态页不接管 ↑↓ Enter E C
-  if (notes.view === 'settings' || notes.view === 'status') return
+  // 表单页 / 状态页 / 回收站不接管 ↑↓ Enter E C
+  if (notes.view === 'settings' || notes.view === 'status' || notes.view === 'trash') return
 
   switch (e.key) {
     case 'ArrowDown':
@@ -170,6 +171,7 @@ function onKeydown(e: KeyboardEvent): void {
       </div>
       <StatusPane v-if="notes.view === 'status'" />
       <SettingsPane v-if="notes.view === 'settings'" />
+      <TrashPane v-if="notes.view === 'trash'" />
     </main>
   </div>
 

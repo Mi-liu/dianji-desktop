@@ -60,7 +60,7 @@ export function createMainWindow(): BrowserWindow {
     minWidth: 1000,
     minHeight: 640,
     show: false,
-    title: 'AI 记事本',
+    title: '典记',
     icon,
     autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0f19' : '#f1f4f9',

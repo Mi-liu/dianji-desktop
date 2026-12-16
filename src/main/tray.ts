@@ -18,7 +18,7 @@ function buildMenu(): Menu {
   const waiting = pending.length + failed.length
   const mcp = mcpStatus()
   return Menu.buildFromTemplate([
-    { label: '打开 AI 记事本', click: () => showMainWindow() },
+    { label: '打开典记', click: () => showMainWindow() },
     { label: quickLabel(), click: () => toggleQuickWindow() },
     { type: 'separator' },
     {
@@ -46,7 +46,7 @@ export function createTray(): Tray {
   if (tray) return tray
   const img = nativeImage.createFromPath(icon)
   tray = new Tray(img.isEmpty() ? icon : img.resize({ width: 20, height: 20 }))
-  tray.setToolTip('AI 记事本')
+  tray.setToolTip('典记')
   tray.setContextMenu(buildMenu())
   tray.on('click', () => showMainWindow())
   tray.on('double-click', () => showMainWindow())

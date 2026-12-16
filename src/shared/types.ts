@@ -43,6 +43,8 @@ export interface Note {
   aiError: string
   /** 检索命中的相关度（只在检索结果里出现） */
   score?: number
+  /** 移入回收站的时间；存在即表示在回收站中（不参与列表、搜索与统计），到期后自动彻底删除 */
+  deletedAt?: number
 }
 
 export interface NoteDraft {
@@ -157,6 +159,8 @@ export interface Settings {
   mcpKey: string
   autoUpdate: boolean
   windowBounds: WindowBounds | null
+  /** 回收站保留天数：移入回收站的笔记超过这个天数后自动彻底删除（可选 5 / 15 / 30）；0 表示「永不保留」，删除时不进回收站、直接彻底删除 */
+  trashRetentionDays: number
 }
 
 export interface AppInfo {

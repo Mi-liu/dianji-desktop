@@ -31,11 +31,11 @@ function noteMarkdown(n: Note): string {
 }
 
 /**
- * 把一批笔记写成 Markdown 目录树：建 `AI记事本-<时间戳>/` → 按分类分文件夹写 .md + index.md
+ * 把一批笔记写成 Markdown 目录树：建 `典记-<时间戳>/` → 按分类分文件夹写 .md + index.md
  * 分类是路径：客户A/项目A → 两层文件夹
  */
 export function writeExportTree(parent: string, notes: Note[]): { root: string; indexFile: string; count: number } {
-  const root = path.join(parent, `AI记事本-${stamp()}`)
+  const root = path.join(parent, `典记-${stamp()}`)
   fs.mkdirSync(root, { recursive: true })
 
   const used = new Set<string>()
@@ -64,7 +64,7 @@ export function writeExportTree(parent: string, notes: Note[]): { root: string; 
 
   const indexFile = path.join(root, 'index.md')
   const lines = [
-    `# AI 记事本导出（${notes.length} 条）`,
+    `# 典记导出（${notes.length} 条）`,
     '',
     `导出时间：${new Date().toLocaleString('zh-CN')}`,
     '',
@@ -81,7 +81,7 @@ export function writeExportTree(parent: string, notes: Note[]): { root: string; 
   return { root, indexFile, count: notes.length }
 }
 
-/** 导出全部笔记：让用户选目录 → 建 `AI记事本-<时间戳>/` */
+/** 导出全部笔记：让用户选目录 → 建 `典记-<时间戳>/` */
 export async function exportMarkdownInteractive(win?: BrowserWindow | null): Promise<ExportResult> {
   const picked = win
     ? await dialog.showOpenDialog(win, {

@@ -1,4 +1,6 @@
 import { app, nativeTheme } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
 import { bootstrapServices, registerIpc } from './ipc'
 import { createMainWindow, getMainWindow, setQuitting, showMainWindow, toggleQuickWindow } from './windows'
 import { createTray, destroyTray, refreshTray } from './tray'
@@ -9,13 +11,32 @@ import { loadSettings } from './settings'
 import { EV, broadcast } from './events'
 
 // 通知、任务栏分组都靠这个 id，必须和 electron-builder 的 appId 一致
-app.setAppUserModelId('com.ainote.desktop')
+app.setAppUserModelId('com.dianji.desktop')
+
+/**
+ * 旧版数据目录迁移：%APPDATA%\ai-notebook-desktop → 当前应用名（dianji-desktop）。
+ * 只在新目录不存在、旧目录存在时整目录复制一份，不动旧目录；必须在
+ * requestSingleInstanceLock / loadSettings 之前执行，否则会以空数据启动。
+ */
+function migrateLegacyUserData(): void {
+  try {
+    const current = app.getPath('userData')
+    const legacy = path.join(app.getPath('appData'), 'ai-notebook-desktop')
+    if (path.resolve(current).toLowerCase() === path.resolve(legacy).toLowerCase()) return
+    if (!fs.existsSync(legacy) || fs.existsSync(current)) return
+    fs.cpSync(legacy, current, { recursive: true })
+    console.log('[dianji] 已把旧版数据从', legacy, '迁移到', current)
+  } catch (e) {
+    console.error('[dianji] 旧版数据迁移失败', e)
+  }
+}
+migrateLegacyUserData()
 
 process.on('uncaughtException', (e) => {
-  console.error('[ai-notebook] 未捕获异常', e)
+  console.error('[dianji] 未捕获异常', e)
 })
 process.on('unhandledRejection', (e) => {
-  console.error('[ai-notebook] 未处理的 Promise 拒绝', e)
+  console.error('[dianji] 未处理的 Promise 拒绝', e)
 })
 
 const gotLock = app.requestSingleInstanceLock()

@@ -57,7 +57,7 @@ function systemTranscribe(): Promise<string> {
       reject(new Error('本机听写只支持 Windows'))
       return
     }
-    const scriptPath = path.join(os.tmpdir(), `ainote-sapi-${process.pid}.ps1`)
+    const scriptPath = path.join(os.tmpdir(), `dianji-sapi-${process.pid}.ps1`)
     try {
       fs.writeFileSync(scriptPath, '\uFEFF' + SAPI_SCRIPT, 'utf8')
     } catch (e) {

@@ -3,14 +3,22 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { CategoryNode } from '@shared/types'
 import { useNotesStore } from '../stores/notes'
+import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import { useVoice } from '../composables/useVoice'
 import NoteCard from './NoteCard.vue'
 import Icon from './Icon.vue'
 
 const notes = useNotesStore()
+const settings = useSettingsStore()
 const ui = useUiStore()
 const voice = useVoice()
+const retentionDays = computed(() => {
+  const n = Number(settings.data?.trashRetentionDays)
+  return Number.isFinite(n) ? n : 30
+})
+/** 保留天数 > 0 时删除进回收站；0 表示「永不保留」，直接彻底删除 */
+const trashEnabled = computed(() => retentionDays.value > 0)
 
 const inputEl = ref<HTMLInputElement | null>(null)
 const scrollEl = ref<HTMLElement | null>(null)
@@ -113,17 +121,25 @@ async function deleteChecked(): Promise<void> {
   const n = notes.checked.length
   if (!n) return
   try {
-    await ElMessageBox.confirm(`将删除 ${n} 条笔记，删除后不可恢复。继续？`, '确认删除', {
-      type: 'warning',
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      confirmButtonClass: 'el-button--danger',
-    })
+    if (trashEnabled.value) {
+      await ElMessageBox.confirm(`将把 ${n} 条笔记移入回收站，${retentionDays.value} 天内可随时还原。继续？`, '移入回收站', {
+        type: 'warning',
+        confirmButtonText: '移入回收站',
+        cancelButtonText: '取消',
+      })
+    } else {
+      await ElMessageBox.confirm(`将删除 ${n} 条笔记，当前设置为「永不保留」，删除后不可恢复。继续？`, '确认删除', {
+        type: 'warning',
+        confirmButtonText: '删除',
+        cancelButtonText: '取消',
+        confirmButtonClass: 'el-button--danger',
+      })
+    }
   } catch {
     return
   }
   const removed = await notes.removeChecked()
-  ElMessage.success(`已删除 ${removed} 条`)
+  ElMessage.success(trashEnabled.value ? `已移入回收站 ${removed} 条` : `已删除 ${removed} 条`)
 }
 
 async function mergeChecked(): Promise<void> {
@@ -131,7 +147,9 @@ async function mergeChecked(): Promise<void> {
   if (n < 2) return
   try {
     await ElMessageBox.confirm(
-      `把选中的 ${n} 条合并成一条新笔记：正文按记录时间分段，原来的几条会删除（不可撤销）。继续？`,
+      trashEnabled.value
+        ? `把选中的 ${n} 条合并成一条新笔记：正文按记录时间分段，原来的几条会移入回收站（可在回收站还原）。继续？`
+        : `把选中的 ${n} 条合并成一条新笔记：正文按记录时间分段，原来的几条会被直接彻底删除（当前设置为「永不保留」，不可恢复）。继续？`,
       '确认合并',
       { type: 'warning', confirmButtonText: '合并', cancelButtonText: '取消' }
     )

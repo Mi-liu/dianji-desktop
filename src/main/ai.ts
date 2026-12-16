@@ -131,7 +131,7 @@ function headerValue(headers: Record<string, string>, name: string): string | un
 function buildHeaders(cfg: ReturnType<typeof loadSettings>, base: string): Record<string, string> {
   const headers: Record<string, string> = {
     Authorization: 'Bearer ' + cfg.apiKey,
-    'User-Agent': 'ai-notebook-desktop/1.0 (Electron)',
+    'User-Agent': 'dianji-desktop/1.0 (Electron)',
   }
   Object.assign(headers, parseHeaders(cfg.extraHeaders))
   // OpenCode Go 强制要求 x-opencode-session，否则 400 MissingSessionID；没手填就自动补一个稳定 id

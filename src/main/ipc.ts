@@ -9,13 +9,21 @@ import {
   appendToNote,
   cancelOrganizeAll,
   createNote,
+  emptyTrash,
   markAiFailed,
   mergeNotes,
   organizeAllNotes,
   organizeStatus,
+  purgeExpiredTrash,
+  purgeNote,
+  purgeNotes,
   reclassify,
   removeNote,
   removeNotes,
+  restoreNote,
+  restoreNotes,
+  startTrashCleanup,
+  trashList,
   updateNote,
 } from './notes'
 import { aiConfigured, aiSearch, applyProviderPreset, listModels, organizeText, testAi, PROVIDER_PRESETS } from './ai'
@@ -51,6 +59,8 @@ export function applySettingsSideEffects(prev: Settings, next: Settings): { hotk
   if (prev.mcpEnabled !== next.mcpEnabled || prev.mcpPort !== next.mcpPort || prev.mcpKey !== next.mcpKey) {
     void restartMcp().then((s) => broadcast(EV.mcpStatus, s))
   }
+  // 调小回收站保留天数后立即清理已超期笔记；设为 0（永不保留）则直接清空回收站
+  if (prev.trashRetentionDays !== next.trashRetentionDays) purgeExpiredTrash()
   return {}
 }
 
@@ -144,6 +154,20 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     refreshTray()
     return r
   })
+  ipcMain.handle('notes:trash', () => trashList())
+  ipcMain.handle('notes:restore', (_e, id: string) => {
+    const r = restoreNote(String(id || ''))
+    if (r.ok) refreshTray()
+    return r
+  })
+  ipcMain.handle('notes:restore-many', (_e, ids: string[]) => {
+    const r = restoreNotes(ids || [])
+    if (r.restored.length) refreshTray()
+    return r
+  })
+  ipcMain.handle('notes:purge', (_e, id: string) => purgeNote(String(id || '')))
+  ipcMain.handle('notes:purge-many', (_e, ids: string[]) => purgeNotes(ids || []))
+  ipcMain.handle('notes:empty-trash', () => emptyTrash())
   ipcMain.handle('notes:mark-ai-failed', (_e, id: string, message: string) => {
     const note = markAiFailed(String(id || ''), message)
     refreshTray()
@@ -229,7 +253,7 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     return { ok: !r, error: r || '' }
   })
   ipcMain.handle('util:notify', (_e, title: string, body: string) => {
-    notify(String(title || 'AI 记事本'), String(body || ''))
+    notify(String(title || '典记'), String(body || ''))
     return { ok: true }
   })
   ipcMain.handle('util:show-main', (_e, view?: string, noteId?: string) => {
@@ -250,7 +274,7 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
       source: 'quick',
     })
     hideQuickWindow()
-    notify('已存入 AI 记事本', `${note.title} · 归类在后台进行`)
+    notify('已存入典记', `${note.title} · 归类在后台进行`)
     refreshTray()
     return { ok: true, note }
   })
@@ -271,6 +295,7 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
 /** 启动时把 MCP 拉起来（失败不阻塞启动） */
 export function bootstrapServices(): void {
   const cfg = loadSettings()
+  startTrashCleanup()
   if (cfg.mcpEnabled) {
     void startMcp().then((s) => broadcast(EV.mcpStatus, s))
   }
