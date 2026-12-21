@@ -20,6 +20,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # 需要完整历史与旧标签，用于生成「自上一版本以来」的更新说明
+          fetch-depth: 0
 
       - uses: actions/setup-node@v5
         with:
@@ -48,12 +51,40 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
+          PREV="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          NOTES="release-notes.md"
+          {
+            echo "## 典记 v${VERSION}"
+            echo
+            echo "### 更新内容"
+            echo
+            if [ -n "$PREV" ]; then
+              CHANGES="$(git log --no-merges --pretty=format:'- %s' "${PREV}..${TAG}" | grep -v '^- chore: 发布 ' || true)"
+            else
+              CHANGES="$(git log --no-merges --pretty=format:'- %s' "${TAG}" | grep -v '^- chore: 发布 ' || true)"
+            fi
+            if [ -n "$CHANGES" ]; then
+              echo "$CHANGES"
+            else
+              echo "- 常规维护与稳定性改进"
+            fi
+            echo
+            echo
+            echo "### 安装与更新"
+            echo
+            echo "- 全新安装：下载下方 Assets 中的 \`dianji-desktop-setup-${VERSION}.exe\` 运行即可"
+            echo "- 已装旧版本：应用内「检查更新」可自动下载更新，或直接运行新安装包覆盖安装"
+            if [ -n "$PREV" ]; then
+              echo "- 完整变更：https://github.com/${GITHUB_REPOSITORY}/compare/${PREV}...${TAG}"
+            fi
+          } > "$NOTES"
           ASSETS=(release/*/*.exe release/*/*.exe.blockmap release/*/latest.yml)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            # 重跑同一标签时直接覆盖上传，避免再建一个重复草稿
+            # 重跑同一标签时直接覆盖上传与说明，避免再建一个重复草稿
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
+            gh release edit "$TAG" --notes-file "$NOTES"
           else
-            gh release create "$TAG" "${ASSETS[@]}" --draft --title "$VERSION" --generate-notes
+            gh release create "$TAG" "${ASSETS[@]}" --draft --title "典记 v${VERSION}" --notes-file "$NOTES"
           fi
 
       - name: Upload artifacts
