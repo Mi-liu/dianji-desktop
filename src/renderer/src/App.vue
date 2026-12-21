@@ -13,6 +13,7 @@ import SettingsPane from './components/SettingsPane.vue'
 import TrashPane from './components/TrashPane.vue'
 import EditDialog from './components/EditDialog.vue'
 import ImportDialog from './components/ImportDialog.vue'
+import MainFooter from './components/MainFooter.vue'
 import Icon from './components/Icon.vue'
 
 const notes = useNotesStore()
@@ -155,24 +156,27 @@ function onKeydown(e: KeyboardEvent): void {
 <template>
   <div class="workspace">
     <SidebarNav />
-    <NoteList />
-    <main class="col-right">
-      <DetailPane v-if="notes.view === 'detail' && notes.selected" :key="notes.selected.id" :note="notes.selected" />
-      <div v-else-if="notes.view === 'detail'" class="right-pane">
-        <div class="right-empty">
-          <span class="ic"><Icon name="file-text" :size="20" /></span>
-          <div class="t">还没有打开笔记</div>
-          <div class="d">在中间列表里选一条开始阅读，或新建一条开始记录</div>
-          <el-button type="primary" class="right-empty-btn" @click="ui.openCompose()">
-            <Icon name="square-pen" />
-            <span>新建笔记</span>
-          </el-button>
+    <div class="main-surface">
+      <NoteList />
+      <main class="col-right">
+        <DetailPane v-if="notes.view === 'detail' && notes.selected" :key="notes.selected.id" :note="notes.selected" />
+        <div v-else-if="notes.view === 'detail'" class="right-pane">
+          <div class="right-empty">
+            <span class="ic"><Icon name="file-text" :size="20" /></span>
+            <div class="t">还没有打开笔记</div>
+            <div class="d">在中间列表里选一条开始阅读，或新建一条开始记录</div>
+            <el-button type="primary" class="right-empty-btn" @click="ui.openCompose()">
+              <Icon name="square-pen" />
+              <span>新建笔记</span>
+            </el-button>
+          </div>
         </div>
-      </div>
-      <StatusPane v-if="notes.view === 'status'" />
-      <SettingsPane v-if="notes.view === 'settings'" />
-      <TrashPane v-if="notes.view === 'trash'" />
-    </main>
+        <StatusPane v-if="notes.view === 'status'" />
+        <SettingsPane v-if="notes.view === 'settings'" />
+        <TrashPane v-if="notes.view === 'trash'" />
+      </main>
+    </div>
+    <MainFooter />
   </div>
 
   <ComposeDialog />

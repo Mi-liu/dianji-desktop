@@ -6,24 +6,45 @@
 
 .workspace {
   display: grid;
-  grid-template-columns: 236px 336px minmax(0, 1fr);
+  grid-template-columns: 236px minmax(0, 1fr);
+  /* 第一行：中栏（笔记列表）+ 右栏（主内容区）合并成一张圆角面板；第二行留给底部状态条 */
+  grid-template-rows: minmax(0, 1fr) auto;
   height: 100vh;
   min-height: 0;
   overflow: hidden;
+  background: var(--bg-sidebar);
 }
 
 /* 显式占位：左栏在窄窗用 display:none 收起后会退出自动排布，
-   不写 grid-column 的话中栏会掉进 0 宽的第 1 轨 */
+   不写 grid-column 的话主面板会掉进 0 宽的第 1 轨 */
 .workspace > .col-left {
   grid-column: 1;
+  grid-row: 1 / -1;
 }
 
-.workspace > .col-mid {
+/* 笔记列表 + 右侧主内容区：同一张带圆角的面板 */
+.main-surface {
+  display: grid;
   grid-column: 2;
+  grid-row: 1;
+  grid-template-columns: 336px minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  margin: 10px 12px 6px 0;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-1);
 }
 
-.workspace > .col-right {
-  grid-column: 3;
+.main-surface > .col-mid {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.main-surface > .col-right {
+  grid-column: 2;
+  grid-row: 1;
 }
 
 /* ---------------- 左栏（凹面） ---------------- */
@@ -1150,9 +1171,155 @@
 
 .right-pane {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  height: 100%;
   min-height: 0;
+}
+
+/* ---------------- 底部状态条（版本号 / 更新提示） ----------------
+   挂在 .workspace 网格第二行，横跨笔记列表 + 右栏，底色与侧边栏一致，
+   和上方圆角面板之间留出间隔，看成同一块画布的底部 */
+
+.main-footer {
+  display: flex;
+  grid-column: 2;
+  grid-row: 2;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  height: 30px;
+  padding: 0 24px 0 12px;
+  background: var(--bg-sidebar);
+  color: var(--fg-faint);
+  font-size: 11.5px;
+  line-height: 1;
+  user-select: none;
+}
+
+.mf-version {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.mf-update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mf-text {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf-update.is-downloaded .mf-text {
+  color: var(--ok-text);
+  font-weight: 500;
+}
+
+.mf-update.is-error .mf-text {
+  color: var(--danger-text);
+}
+
+.mf-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--fg-faint);
+}
+
+.mf-dot.live {
+  background: var(--accent);
+}
+
+.mf-dot.ok {
+  background: var(--ok);
+}
+
+.mf-dot.err {
+  background: var(--danger);
+}
+
+.mf-bar {
+  flex: none;
+  width: 64px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--bg-inset);
+}
+
+.mf-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--dur-2) var(--ease-out);
+}
+
+.mf-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--bg-raised);
+  color: var(--fg-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    background-color var(--dur-2) var(--ease-out);
+}
+
+.mf-btn:hover {
+  border-color: var(--line-strong);
+  color: var(--fg);
+}
+
+.mf-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.mf-btn.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.mf-btn.primary:hover {
+  background: var(--accent-hover);
+  color: var(--accent-fg);
+}
+
+.mf-btn.ghost {
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--fg-faint);
+}
+
+.mf-btn.ghost:hover {
+  color: var(--accent);
+}
+
+.mf-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .right-empty {
@@ -1537,38 +1704,38 @@
 
 /* ---------------- Markdown 正文排版 ---------------- */
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) {
   color: var(--fg);
   font-size: 14px;
   line-height: 24px;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) p {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) p {
   margin: 0 0 12px;
   white-space: normal;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) > :first-child {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) > :first-child {
   margin-top: 0;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) > :last-child {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) > :last-child {
   margin-bottom: 0;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h1,
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h2,
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h3,
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h4,
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h5,
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h6 {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h1,
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h2,
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h3,
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h4,
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h5,
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h6 {
   color: var(--fg);
   font-weight: 600;
   line-height: 1.45;
   letter-spacing: -0.01em;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h1 {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h1 {
   margin: 26px 0 10px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--line-faint);
@@ -1577,51 +1744,51 @@
   font-weight: 700;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h2 {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h2 {
   margin: 22px 0 8px;
   font-size: 17px;
   line-height: 26px;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h3 {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h3 {
   margin: 18px 0 6px;
   font-size: 14.5px;
   line-height: 22px;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h4,
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h5,
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) h6 {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h4,
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h5,
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) h6 {
   margin: 16px 0 6px;
   color: var(--fg-secondary);
   font-size: 14px;
   line-height: 22px;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) strong {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) strong {
   color: var(--fg);
   font-weight: 600;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) em {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) em {
   color: var(--fg-secondary);
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) ul,
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) ol {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) ul,
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) ol {
   margin: 0 0 12px;
   padding-left: 22px;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) li {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) li {
   margin: 4px 0;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) li > p {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) li > p {
   margin: 0;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) blockquote {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) blockquote {
   margin: 12px 0;
   padding: 8px 12px;
   border-left: 3px solid var(--line-strong);
@@ -1630,11 +1797,11 @@
   color: var(--fg-secondary);
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) blockquote p:last-child {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) blockquote p:last-child {
   margin-bottom: 0;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) code {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) code {
   padding: 1px 5px;
   border: 1px solid var(--line-faint);
   border-radius: var(--r-xs);
@@ -1645,7 +1812,7 @@
   line-height: 20px;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) pre {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) pre {
   margin: 12px 0;
   padding: 12px 14px;
   overflow-x: auto;
@@ -1654,7 +1821,7 @@
   background: var(--bg-inset);
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) pre code {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) pre code {
   display: block;
   padding: 0;
   border: 0;
@@ -1667,7 +1834,7 @@
   word-break: normal;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) table {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) table {
   display: block;
   width: 100%;
   margin: 12px 0;
@@ -1677,42 +1844,42 @@
   line-height: 20px;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) th,
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) td {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) th,
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) td {
   padding: 6px 10px;
   border: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) th {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) th {
   background: var(--bg-inset);
   color: var(--fg);
   font-weight: 600;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) hr {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) hr {
   margin: 20px 0;
   border: 0;
   border-top: 1px solid var(--line-faint);
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) img {
   max-width: 100%;
   border-radius: var(--r-md);
 }
 
-html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
+html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) img {
   box-shadow: 0 0 0 1px var(--line);
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) a {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) a {
   color: var(--accent);
   text-decoration: none;
   word-break: break-all;
 }
 
-:is(.md-body, .note-body .note-md-preview .md-editor-preview) a:hover {
+:is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-dialog .md-editor .md-editor-preview) a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -2558,15 +2725,18 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
 
 /* 中栏先收 36px，保住阅读列 */
 @media (max-width: 1211px) {
-  .workspace {
-    grid-template-columns: 236px 300px minmax(0, 1fr);
+  .main-surface {
+    grid-template-columns: 300px minmax(0, 1fr);
   }
 }
 
 /* 再藏左栏，中栏回到 320 */
 @media (max-width: 1179px) {
   .workspace {
-    grid-template-columns: 0 320px minmax(0, 1fr);
+    grid-template-columns: 0 minmax(0, 1fr);
+  }
+  .main-surface {
+    grid-template-columns: 320px minmax(0, 1fr);
   }
   .col-left {
     display: none;
@@ -2587,6 +2757,9 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview) img {
     margin-right: -24px;
     padding-left: 24px;
     padding-right: 24px;
+  }
+  .main-footer {
+    padding-right: 20px;
   }
 }
 
