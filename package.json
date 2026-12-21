@@ -39,8 +39,7 @@
     "build": "npm run typecheck && electron-vite build",
     "pack:dir": "npm run build && electron-builder --win --dir",
     "pack:win": "npm run build && electron-builder --win",
-    "postinstall": "electron-builder install-app-deps",
-    "import:utools": "node scripts/import-utools.mjs"
+    "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
@@ -55,7 +54,6 @@
     "@electron-toolkit/utils": "^4.0.0",
     "@types/node": "^22.19.1",
     "@vitejs/plugin-vue": "^6.1.1",
-    "classic-level": "^3.0.0",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
