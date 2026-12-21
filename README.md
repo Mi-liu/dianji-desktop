@@ -108,18 +108,6 @@
 
 提供 9 个工具：`search_notes` / `get_note` / `list_notes` / `list_categories` / `save_note` / `append_note` / `update_note` / `delete_note` / `note_stats`，可直接让 AI 客户端搜索、读取、写入你的笔记。服务只监听 `127.0.0.1`，需要携带设置里的密钥。
 
-## 从 uTools 插件版迁移
-
-旧插件版的笔记存放在 uTools 自己的数据库里，无法直接读取。仓库提供了一个一次性迁移脚本，需要本机有 Node.js 环境，在源码目录执行：
-
-```bash
-npm install
-npm run import:utools -- --dry-run   # 先预览能迁移多少条
-npm run import:utools                # 写入本地笔记目录
-```
-
-脚本只读取 uTools 数据库的副本，不影响正在运行的 uTools；重复执行会跳过已存在的笔记。
-
 ## 常见问题
 
 - **首次打开被 SmartScreen 拦截？** 安装包暂未做代码签名，点「更多信息 → 仍要运行」即可。
