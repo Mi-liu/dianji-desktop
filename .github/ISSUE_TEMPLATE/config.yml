@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞报告
+    url: https://github.com/Mi-liu/dianji-desktop/security/advisories/new
+    about: 发现安全漏洞请私下报告，不要公开提 Issue
+  - name: 使用说明与常见问题
+    url: https://github.com/Mi-liu/dianji-desktop#readme
+    about: 下载安装、AI 配置、MCP 接入等问题可先看 README

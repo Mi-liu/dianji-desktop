@@ -6,6 +6,29 @@
   "author": "dianji",
   "license": "MIT",
   "private": true,
+  "homepage": "https://github.com/Mi-liu/dianji-desktop#readme",
+  "bugs": {
+    "url": "https://github.com/Mi-liu/dianji-desktop/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Mi-liu/dianji-desktop.git"
+  },
+  "keywords": [
+    "note-taking",
+    "notes",
+    "ai",
+    "markdown",
+    "local-first",
+    "electron",
+    "vue",
+    "typescript",
+    "windows",
+    "mcp"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "electron-vite dev",
     "dev:watch": "electron-vite dev --watch",

@@ -115,6 +115,13 @@
 - **语音转写识别不准？** Windows 自带听写依赖系统语音包，中文效果一般，建议在设置里改用 OpenAI 兼容的转写接口。
 - **不配置 AI 能用吗？** 可以，记笔记、搜索、分类管理都不受影响；配置自己的模型接口后才会启用 AI 归类与 AI 检索。
 
+## 贡献与反馈
+
+- 遇到问题或有功能建议？欢迎提交 [Issue](https://github.com/Mi-liu/dianji-desktop/issues)（提交前请先搜索是否已有相同问题）
+- 想参与开发？请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，所有改动通过 Pull Request 合入 `main`
+- 参与社区即表示同意遵守 [贡献者行为准则](CODE_OF_CONDUCT.md)
+- 安全漏洞请按 [SECURITY.md](SECURITY.md) 私下报告，不要公开提 Issue
+
 ## License
 
-MIT
+本项目基于 [MIT License](LICENSE) 开源。
