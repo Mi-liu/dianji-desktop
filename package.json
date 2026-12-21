@@ -1,6 +1,6 @@
 {
   "name": "dianji-desktop",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "典记：随手记，AI 自动归档归类，一句话找回",
   "main": "./out/main/index.js",
   "author": "dianji",
