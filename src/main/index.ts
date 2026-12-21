@@ -15,17 +15,56 @@ app.setAppUserModelId('com.dianji.desktop')
 
 /**
  * 旧版数据目录迁移：%APPDATA%\ai-notebook-desktop → 当前应用名（dianji-desktop）。
- * 只在新目录不存在、旧目录存在时整目录复制一份，不动旧目录；必须在
- * requestSingleInstanceLock / loadSettings 之前执行，否则会以空数据启动。
+ * 注意：Electron 在加载主进程脚本前就会创建当前 userData 目录（lockfile / 缓存等），
+ * 所以不能以「当前目录是否存在」判断是否已迁移，而是按条目补齐缺失的笔记与设置，
+ * 完成后写标记文件，避免用户主动清空笔记后被旧数据回填。
+ * 必须在 requestSingleInstanceLock / loadSettings 之前执行，否则会以空数据启动。
  */
 function migrateLegacyUserData(): void {
   try {
     const current = app.getPath('userData')
     const legacy = path.join(app.getPath('appData'), 'ai-notebook-desktop')
     if (path.resolve(current).toLowerCase() === path.resolve(legacy).toLowerCase()) return
-    if (!fs.existsSync(legacy) || fs.existsSync(current)) return
-    fs.cpSync(legacy, current, { recursive: true })
-    console.log('[dianji] 已把旧版数据从', legacy, '迁移到', current)
+    if (!fs.existsSync(legacy)) return
+
+    const marker = path.join(current, '.legacy-migrated')
+    if (fs.existsSync(marker)) return
+
+    fs.mkdirSync(current, { recursive: true })
+    let copied = 0
+
+    // 设置文件：当前还没有设置时才复制，不覆盖新设置
+    const legacySettings = path.join(legacy, 'settings.json')
+    const currentSettings = path.join(current, 'settings.json')
+    if (fs.existsSync(legacySettings) && !fs.existsSync(currentSettings)) {
+      fs.copyFileSync(legacySettings, currentSettings)
+      copied++
+    }
+
+    // 笔记目录：当前目录可能已被 ensureLoaded 建成空目录，需逐个文件补齐
+    const legacyNotes = path.join(legacy, 'notes')
+    const currentNotes = path.join(current, 'notes')
+    if (fs.existsSync(legacyNotes)) {
+      fs.mkdirSync(currentNotes, { recursive: true })
+      for (const file of fs.readdirSync(legacyNotes)) {
+        if (!file.endsWith('.json')) continue
+        const dest = path.join(currentNotes, file)
+        if (fs.existsSync(dest)) continue
+        fs.copyFileSync(path.join(legacyNotes, file), dest)
+        copied++
+      }
+    }
+
+    // 旧版的自动备份目录也一并带过来
+    for (const name of fs.readdirSync(legacy)) {
+      if (!name.startsWith('notes-backup-')) continue
+      const dest = path.join(current, name)
+      if (fs.existsSync(dest)) continue
+      fs.cpSync(path.join(legacy, name), dest, { recursive: true })
+    }
+
+    fs.writeFileSync(marker, new Date().toISOString(), 'utf8')
+    console.log('[dianji] 已从旧版数据目录迁移', copied, '个文件：', legacy, '→', current)
   } catch (e) {
     console.error('[dianji] 旧版数据迁移失败', e)
   }

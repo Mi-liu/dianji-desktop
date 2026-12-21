@@ -34,7 +34,6 @@ function preloadPath(): string {
 function loadPage(win: BrowserWindow, page: string): void {
   if (rendererUrl) {
     void win.loadURL(`${rendererUrl}/${page}`)
-    win.webContents.openDevTools({ mode: 'detach' })
   } else {
     void win.loadFile(path.join(__dirname, `../renderer/${page}`))
   }
