@@ -22,7 +22,8 @@ win:
       arch:
         - x64
   icon: build/icon.ico
-  artifactName: ${productName}-${version}-setup.${ext}
+  # 用纯 ASCII 文件名：latest.yml 里的 url / path 会直接引用它，GitHub 资产名与之一致
+  artifactName: dianji-desktop-setup-${version}.${ext}
 
 nsis:
   oneClick: false
@@ -35,9 +36,9 @@ nsis:
   deleteAppDataOnUninstall: false
 
 # 自动更新的发布源：GitHub Releases。
-# 推送 v* 标签后由 .github/workflows/release.yml 打包并上传安装包、latest.yml，
-# 应用内 electron-updater 从这里检查更新。releaseType 用 draft 便于发布前确认，
-# 如需完全自动发布可改为 release。
+# 推送 v* 标签后由 .github/workflows/release.yml 打包（--publish never），
+# 再用 gh CLI 创建 Draft Release 并上传安装包、blockmap、latest.yml，避免
+# electron-builder 并行上传时重复创建草稿。releaseType 用 draft 便于发布前确认。
 publish:
   provider: github
   owner: Mi-liu

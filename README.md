@@ -30,9 +30,9 @@ npm version patch        # 或 minor / major；会改 package.json 并打 v0.1.1
 git push --follow-tags
 ```
 
-推送 `v*` 标签后，Actions 的 `Release` 工作流会在 `windows-latest` 上云端打包 `典记-<version>-setup.exe`：
+推送 `v*` 标签后，Actions 的 `Release` 工作流会在 `windows-latest` 上云端打包 `dianji-desktop-setup-<version>.exe`：
 
-- 自动创建 GitHub **Draft Release** 并上传安装包、`latest.yml`、`.blockmap`
+- 创建单个 GitHub **Draft Release**（由 `gh` CLI 串行上传，避免 electron-builder 并行上传产生重复草稿），并上传安装包、`latest.yml`、`.blockmap`
 - 到仓库 Releases 页面检查后点击 **Publish release**，应用内自动更新即可发现新版本
 - 想完全自动发布，把 `electron-builder.yml` 里 `publish.releaseType` 改成 `release`
 

@@ -32,15 +32,29 @@ jobs:
       - name: Typecheck & build
         run: npm run build
 
-      - name: Package installer (manual run)
-        if: github.ref_type != 'tag'
+      # 只打包不发布：electron-builder 的 GitHub 发布器并行上传资产时会同时创建多个
+      # 同名草稿 Release（blockmap / exe / latest.yml 被拆到不同草稿里），所以统一
+      # 用 gh CLI 在一个步骤里创建草稿并串行上传资产，见下一步。
+      - name: Package installer
         run: npx electron-builder --win --publish never
 
-      - name: Package and publish to GitHub Releases
+      - name: Create draft release and upload assets
         if: github.ref_type == 'tag'
-        run: npx electron-builder --win --publish always
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          ASSETS=(release/*/*.exe release/*/*.exe.blockmap release/*/latest.yml)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # 重跑同一标签时直接覆盖上传，避免再建一个重复草稿
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+          else
+            gh release create "$TAG" "${ASSETS[@]}" --draft --title "$VERSION" --generate-notes
+          fi
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v5
