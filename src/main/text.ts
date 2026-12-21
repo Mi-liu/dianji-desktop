@@ -68,7 +68,7 @@ export function stripTitleCategoryPrefix(title: string, category: string): strin
       .slice(prefix.length)
       .replace(/^[\s:：\-—–·・、,，.。]+/, '')
       .trim()
-    // 剥完只剩一两个字时多半是误伤（如「项目AA」），保留原标题
+    // 剥完只剩一两个字时多半是误伤（如「项目A1」），保留原标题
     if (rest.length >= 2) return rest
   }
   return original
