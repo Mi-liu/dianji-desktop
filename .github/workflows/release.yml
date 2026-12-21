@@ -24,7 +24,7 @@ jobs:
           # 需要完整历史与旧标签，用于生成「自上一版本以来」的更新说明
           fetch-depth: 0
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
