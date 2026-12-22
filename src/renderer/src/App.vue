@@ -13,6 +13,7 @@ import SettingsPane from './components/SettingsPane.vue'
 import TrashPane from './components/TrashPane.vue'
 import EditDialog from './components/EditDialog.vue'
 import ImportDialog from './components/ImportDialog.vue'
+import TaxonomyDialog from './components/TaxonomyDialog.vue'
 import MainFooter from './components/MainFooter.vue'
 import Icon from './components/Icon.vue'
 
@@ -56,6 +57,10 @@ async function copySelected(): Promise<void> {
 function onKeydown(e: KeyboardEvent): void {
   // Esc 逐层关闭：键盘说明 → 新建/编辑弹窗 → 搜索结果 → 批量模式
   if (e.key === 'Escape') {
+    if (ui.taxonomyOpen) {
+      ui.closeTaxonomy()
+      return
+    }
     if (ui.importing) {
       ui.closeImport()
       return
@@ -81,7 +86,7 @@ function onKeydown(e: KeyboardEvent): void {
   }
 
   // 弹窗 / 键盘说明层内：除 Esc 外全部短路，避免误触 E/C/Enter
-  if (ui.composing || ui.editingId || ui.showKeys || ui.importing) return
+  if (ui.composing || ui.editingId || ui.showKeys || ui.importing || ui.taxonomyOpen) return
 
   if (e.ctrlKey || e.metaKey) {
     if (e.key === 'n' || e.key === 'N') {
@@ -182,4 +187,5 @@ function onKeydown(e: KeyboardEvent): void {
   <ComposeDialog />
   <EditDialog />
   <ImportDialog />
+  <TaxonomyDialog />
 </template>

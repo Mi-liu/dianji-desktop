@@ -138,6 +138,18 @@ export function updateNote(id: string, patch: NotePatch): Note {
     if (t.length > MAX_TEXT) throw new Error('内容太长（超过 10 万字符），请拆分后再存')
   }
   const rawText = p.rawText !== undefined ? String(p.rawText).trim() : doc.rawText
+  // 只改置顶不算内容编辑：保持 updatedAt 不变，不影响「最近更新」排序与后台归类判断
+  const contentTouched =
+    p.text !== undefined ||
+    p.title !== undefined ||
+    p.category !== undefined ||
+    Array.isArray(p.tags) ||
+    Array.isArray(p.keywords) ||
+    p.summary !== undefined ||
+    p.ai !== undefined ||
+    p.aiPending !== undefined ||
+    p.aiError !== undefined ||
+    p.rawText !== undefined
   const next: Note = {
     // 只接受 NotePatch 白名单里的字段，避免调用方夹带 id / createdAt / deletedAt 等意外覆盖
     ...doc,
@@ -150,8 +162,9 @@ export function updateNote(id: string, patch: NotePatch): Note {
     ai: p.ai !== undefined ? Boolean(p.ai) : doc.ai,
     aiPending: p.aiPending !== undefined ? Boolean(p.aiPending) : doc.aiPending,
     aiError: p.aiError !== undefined ? String(p.aiError) : doc.aiError,
+    pinned: p.pinned !== undefined ? Boolean(p.pinned) : doc.pinned,
     // 保证严格递增：同一毫秒内的两次修改也能被后台归类识别为「用户动过」
-    updatedAt: Math.max(Date.now(), (Number(doc.updatedAt) || 0) + 1),
+    updatedAt: contentTouched ? Math.max(Date.now(), (Number(doc.updatedAt) || 0) + 1) : doc.updatedAt,
   }
   if (rawText) next.rawText = rawText
   else delete next.rawText

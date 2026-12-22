@@ -92,6 +92,16 @@ export const useSettingsStore = defineStore('settings', () => {
     ready.value = true
   }
 
+  async function refresh(): Promise<void> {
+    const [s, i, t] = await Promise.all([api.settings.get(), api.app.info(), api.app.theme()])
+    data.value = s
+    info.value = i
+    dark.value = t.dark
+    applyTheme()
+    await refreshAi()
+    mcp.value = await api.mcp.status()
+  }
+
   async function save(patch: Partial<Settings>): Promise<void> {
     // Vue reactive 对象（设置表单里的 categories / windowBounds 等嵌套值）无法被
     // Electron 的结构化克隆算法处理，直接跨 IPC 会抛 "An object could not be cloned."。
@@ -250,6 +260,7 @@ export const useSettingsStore = defineStore('settings', () => {
     customThemes,
     categories,
     init,
+    refresh,
     save,
     applyProvider,
     setTheme,

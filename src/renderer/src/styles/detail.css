@@ -341,6 +341,11 @@
   color: var(--fg);
 }
 
+.icon-btn.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .icon-btn.danger {
   color: var(--fg-secondary);
 }

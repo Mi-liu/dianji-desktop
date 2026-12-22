@@ -12,6 +12,9 @@ export const useUiStore = defineStore('ui', () => {
   const showKeys = ref(false)
   /** 导入预览弹窗是否打开 */
   const importing = ref(false)
+  /** 标签 / 分类管理弹窗 */
+  const taxonomyOpen = ref(false)
+  const taxonomyTab = ref<'tag' | 'category'>('tag')
 
   const editing = computed(() => notes.all.find((n) => n.id === editingId.value) || null)
 
@@ -47,6 +50,15 @@ export const useUiStore = defineStore('ui', () => {
     importing.value = false
   }
 
+  function openTaxonomy(tab: 'tag' | 'category' = 'tag'): void {
+    taxonomyTab.value = tab
+    taxonomyOpen.value = true
+  }
+
+  function closeTaxonomy(): void {
+    taxonomyOpen.value = false
+  }
+
   return {
     editingId,
     editing,
@@ -55,6 +67,8 @@ export const useUiStore = defineStore('ui', () => {
     scrollTopAt,
     showKeys,
     importing,
+    taxonomyOpen,
+    taxonomyTab,
     edit,
     closeEdit,
     openCompose,
@@ -63,5 +77,7 @@ export const useUiStore = defineStore('ui', () => {
     scrollTop,
     openImport,
     closeImport,
+    openTaxonomy,
+    closeTaxonomy,
   }
 })

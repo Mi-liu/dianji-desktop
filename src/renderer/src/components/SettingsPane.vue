@@ -3,12 +3,14 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { Settings } from '@shared/types'
 import { useSettingsStore } from '../stores/settings'
+import { useNotesStore } from '../stores/notes'
 import { useUiStore } from '../stores/ui'
 import { api } from '../api'
 import Icon from './Icon.vue'
 import ThemeSettings from './ThemeSettings.vue'
 
 const settings = useSettingsStore()
+const notes = useNotesStore()
 const ui = useUiStore()
 
 const form = reactive<Settings>({
@@ -172,6 +174,68 @@ async function exportAll(): Promise<void> {
 async function openDataDir(): Promise<void> {
   const r = await api.app.openPath()
   if (!r.ok && r.error) ElMessage.error(r.error)
+}
+
+const backingUp = ref(false)
+const restoring = ref(false)
+
+async function backupAll(): Promise<void> {
+  if (backingUp.value) return
+  backingUp.value = true
+  try {
+    const r = await api.backup.create()
+    if (r.canceled) return
+    if (r.ok) {
+      const size = r.size ? `，约 ${(r.size / 1024 / 1024).toFixed(2)} MB` : ''
+      await ElMessageBox.alert(
+        `已备份 ${r.noteCount ?? 0} 条笔记（回收站 ${r.trashCount ?? 0} 条）${size}到：\n${r.path}`,
+        '备份完成',
+        { confirmButtonText: '好' }
+      )
+    } else {
+      ElMessage.error(r.error || '备份失败')
+    }
+  } catch (e) {
+    ElMessage.error(String((e as Error)?.message || e))
+  } finally {
+    backingUp.value = false
+  }
+}
+
+async function restoreBackup(): Promise<void> {
+  if (restoring.value) return
+  try {
+    await ElMessageBox.confirm(
+      '恢复会用备份里的笔记整体替换当前笔记库，并恢复备份里的外观、分类等设置（API Key、MCP key 和窗口位置保留当前值）。\n\n恢复前会自动把当前数据另存一份安全备份，误操作也能找回。继续？',
+      '从备份恢复',
+      { type: 'warning', confirmButtonText: '选择备份文件', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  restoring.value = true
+  try {
+    const r = await api.backup.restore()
+    if (r.canceled) return
+    if (!r.ok) {
+      ElMessage.error(r.error || '恢复失败')
+      return
+    }
+    notes.category = null
+    notes.tag = null
+    notes.exitSearch()
+    await notes.load()
+    await settings.refresh()
+    await ElMessageBox.alert(
+      `已恢复 ${r.noteCount ?? 0} 条笔记（回收站 ${r.trashCount ?? 0} 条）${r.settingsRestored ? '，并恢复了设置' : ''}。\n\n恢复前的数据已自动备份到：\n${r.safetyBackup || ''}`,
+      '恢复完成',
+      { confirmButtonText: '好' }
+    )
+  } catch (e) {
+    ElMessage.error(String((e as Error)?.message || e))
+  } finally {
+    restoring.value = false
+  }
 }
 
 async function copyMcp(): Promise<void> {
@@ -508,6 +572,17 @@ async function checkUpdate(): Promise<void> {
                 导入时选择之前导出的 <code>典记-…</code>（或旧版 <code>AI记事本-…</code>）文件夹，可先预览再勾选要导入的笔记。
                 笔记按「一条一个 JSON」存在 <span class="kv-inline-note">{{ settings.info?.dataDir }}/notes</span>，
                 备份或同步整个目录即可。
+              </div>
+            </div>
+            <div class="setting">
+              <div class="row">
+                <el-button :loading="backingUp" @click="backupAll">备份到 ZIP</el-button>
+                <el-button :loading="restoring" @click="restoreBackup">从备份恢复</el-button>
+              </div>
+              <div class="note">
+                备份包含全部笔记（含回收站）和外观、分类等设置，不会写入 API Key、MCP key 等本机密钥。
+                恢复时会整体替换当前笔记并保留本机密钥；恢复前会自动把当前数据另存到
+                <span class="kv-inline-note">{{ settings.info?.dataDir }}/backups</span>。
               </div>
             </div>
             <div class="setting-meta">
