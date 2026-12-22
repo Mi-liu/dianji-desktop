@@ -83,6 +83,8 @@ export interface NotebookApi {
   search: {
     local(query: string, limit?: number): Promise<SearchResult>
     ai(query: string, limit?: number): Promise<SearchResult>
+    /** 取消正在进行的 AI 检索 */
+    cancel(): Promise<{ ok: boolean }>
   }
   exporter: {
     markdown(): Promise<ExportResult>

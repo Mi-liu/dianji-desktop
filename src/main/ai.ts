@@ -147,14 +147,16 @@ function baseUrlOf(url: string): string {
 
 /* ============================ 请求 ============================ */
 
-async function request(url: string, init: RequestInit, timeoutMs: number, label: string): Promise<Response> {
+async function request(url: string, init: RequestInit, timeoutMs: number, label: string, outer?: AbortSignal): Promise<Response> {
   const ms = Math.max(3000, Number(timeoutMs) || 25000)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), ms)
+  const signal = outer ? AbortSignal.any([controller.signal, outer]) : controller.signal
   try {
     // net.fetch 走 Electron 的网络栈，能自动使用系统代理（Node 原生 fetch 不行）
-    return await net.fetch(url, { ...init, signal: controller.signal })
+    return await net.fetch(url, { ...init, signal })
   } catch (e) {
+    if (outer?.aborted) throw new Error('已取消')
     const msg = String((e as Error)?.message || e)
     if (controller.signal.aborted) throw new Error(`${label}超时（${ms}ms），检查网络或调大超时时间`)
     throw new Error(`连不上 ${label} ${url}（检查 Base URL、网络或代理）：${msg}`)
@@ -193,8 +195,34 @@ export interface ChatMessage {
   content: string
 }
 
+// 限流 / 服务端临时故障才重试；4xx 参数错误重试也没用
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504])
+const CHAT_MAX_ATTEMPTS = 3
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('已取消'))
+      return
+    }
+    let timer: ReturnType<typeof setTimeout>
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      reject(new Error('已取消'))
+    }
+    timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 /** 统一对话入口（OpenAI 兼容协议） */
-export async function chat(messages: ChatMessage[], opts: { temperature?: number; timeoutMs?: number } = {}): Promise<string> {
+export async function chat(
+  messages: ChatMessage[],
+  opts: { temperature?: number; timeoutMs?: number; signal?: AbortSignal } = {}
+): Promise<string> {
   const cfg = loadSettings()
   if (!cfg.apiKey) throw new Error('还没有填写 API Key（设置 → AI 服务）')
   const base = baseUrlOf(cfg.baseUrl)
@@ -203,16 +231,28 @@ export async function chat(messages: ChatMessage[], opts: { temperature?: number
     messages,
     temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.3,
   }
-  const resp = await request(
-    base + '/chat/completions',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...buildHeaders(cfg, base) },
-      body: JSON.stringify(body),
-    },
-    opts.timeoutMs || cfg.timeoutMs,
-    'AI 接口'
-  )
+  const url = base + '/chat/completions'
+  const init: RequestInit = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...buildHeaders(cfg, base) },
+    body: JSON.stringify(body),
+  }
+  let resp: Response | null = null
+  for (let attempt = 1; attempt <= CHAT_MAX_ATTEMPTS; attempt++) {
+    resp = await request(url, init, opts.timeoutMs || cfg.timeoutMs, 'AI 接口', opts.signal)
+    if (resp.ok) break
+    if (!RETRYABLE_STATUS.has(resp.status) || attempt === CHAT_MAX_ATTEMPTS) break
+    // 429/5xx：读一下 Retry-After（没有就指数退避 400ms → 800ms），再试
+    const retryAfter = Number(resp.headers?.get?.('retry-after'))
+    const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 8000) : 400 * 2 ** (attempt - 1)
+    try {
+      await resp.body?.cancel()
+    } catch {
+      /* 忽略释放响应体失败 */
+    }
+    await sleep(waitMs, opts.signal)
+  }
+  if (!resp) throw new Error('AI 接口没有返回')
   if (!resp.ok) {
     const detail = await resp.text().catch(() => '')
     let msg = `AI 接口 ${resp.status}：${String(detail).slice(0, 300)}`
@@ -380,7 +420,7 @@ export async function organizeText(text: string): Promise<string> {
   return acceptOrganized(candidate, raw) || raw
 }
 
-export async function classify(text: string): Promise<ClassifyResult> {
+export async function classify(text: string, opts: { signal?: AbortSignal } = {}): Promise<ClassifyResult> {
   const existingPaths = categoryPaths().filter((p) => p !== '未分类')
   const existingTags = collectTags()
 
@@ -420,10 +460,15 @@ export async function classify(text: string): Promise<ClassifyResult> {
       { role: 'system', content: CLASSIFY_SYSTEM },
       { role: 'user', content: user },
     ],
-    { temperature: 0.2 }
+    { temperature: 0.2, signal: opts.signal }
   )
 
-  const obj = parseJsonLoose(raw) || {}
+  const obj = parseJsonLoose(raw)
+  // 模型返回的不是 JSON / 被截断 / 一个有效字段都没有时不能当成功：
+  // 否则会把用户指定的分类覆盖成「未分类」，还不会记入 aiError
+  if (!obj || !hasClassifyFields(obj)) {
+    throw new Error(`AI 返回的不是有效的归类结果（格式不对或被截断）：${String(raw).replace(/\s+/g, ' ').slice(0, 120)}`)
+  }
   const category = normalizeCategoryPath(obj.category)
   const title = String(obj.title || '').trim().slice(0, 40) || deriveTitle(text)
   return {
@@ -433,8 +478,21 @@ export async function classify(text: string): Promise<ClassifyResult> {
     keywords: normalizeTags(obj.keywords as string[], 8),
     summary: String(obj.summary || '').trim().slice(0, 120),
     ai: true,
-    raw: obj.title ? '' : raw.slice(0, 200),
+    raw: obj.title ? '' : String(raw).slice(0, 200),
   }
+}
+
+/** 归类结果至少要有标题 / 分类 / 摘要 / 标签 / 关键词中的一项，才认为模型真的给出了结果 */
+function hasClassifyFields(obj: Record<string, unknown>): boolean {
+  const nonEmptyText = (v: unknown): boolean => typeof v === 'string' && v.trim().length > 0
+  const nonEmptyList = (v: unknown): boolean => Array.isArray(v) && v.some((x) => String(x ?? '').trim().length > 0)
+  return (
+    nonEmptyText(obj.title) ||
+    nonEmptyText(obj.category) ||
+    nonEmptyText(obj.summary) ||
+    nonEmptyList(obj.tags) ||
+    nonEmptyList(obj.keywords)
+  )
 }
 
 /* ============================ AI 检索 ============================ */
@@ -480,7 +538,7 @@ function aiSearchPrompt(query: string, entries: Array<Record<string, unknown>>, 
 /** AI 检索：把笔记目录交给模型，按语义挑出相关笔记 */
 export async function aiSearch(
   query: string,
-  opts: { limit?: number; onBatch?: (done: number, total: number) => void } = {}
+  opts: { limit?: number; onBatch?: (done: number, total: number) => void; signal?: AbortSignal } = {}
 ): Promise<SearchResult> {
   const q = String(query || '').trim()
   if (!q) throw new Error('查询为空')
@@ -495,8 +553,16 @@ export async function aiSearch(
   const best = new Map<string, number>()
   const byId = new Map<string, Note>()
   const reasons: string[] = []
+  const signal = opts.signal
 
-  for (let b = 0; b < batches.length; b++) {
+  // 每批独立请求，2-3 批并发跑；单批失败只丢这一批，全部失败才报错
+  const concurrency = Math.min(3, batches.length)
+  let nextBatch = 0
+  let done = 0
+  let succeeded = 0
+  let firstError: unknown = null
+
+  const runBatch = async (b: number): Promise<void> => {
     const entries = aiSearchCatalog(batches[b])
     const byKey = new Map<string, Note>(entries.map((e, i) => [String(e.key), batches[b][i]]))
     const raw = await chat(
@@ -504,7 +570,7 @@ export async function aiSearch(
         { role: 'system', content: AI_SEARCH_SYSTEM },
         { role: 'user', content: aiSearchPrompt(q, entries, b + 1, batches.length) },
       ],
-      { temperature: 0.1 }
+      { temperature: 0.1, signal }
     )
     const obj = parseJsonLoose(raw) || {}
     // 兼容三种输出：{matches:[{key,score}]}、{ids:[key]}、以及模型习惯性写回 id 的情况
@@ -529,14 +595,34 @@ export async function aiSearch(
       byId.set(note.id, note)
     }
     if (obj.reason) reasons.push(String(obj.reason).trim())
-    if (opts.onBatch) {
+  }
+
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      if (signal?.aborted) return
+      const b = nextBatch++
+      if (b >= batches.length) return
       try {
-        opts.onBatch(b + 1, batches.length)
-      } catch {
-        /* 进度回调出错不影响检索 */
+        await runBatch(b)
+        succeeded++
+      } catch (e) {
+        if (signal?.aborted) return
+        if (!firstError) firstError = e
+      }
+      done++
+      if (opts.onBatch) {
+        try {
+          opts.onBatch(done, batches.length)
+        } catch {
+          /* 进度回调出错不影响检索 */
+        }
       }
     }
   }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()))
+  if (signal?.aborted) throw new Error('搜索已取消')
+  if (succeeded === 0 && firstError) throw firstError instanceof Error ? firstError : new Error(String(firstError))
 
   const picked = [...best.entries()]
     .sort((a, b) => b[1] - a[1] || (byId.get(b[0])?.createdAt || 0) - (byId.get(a[0])?.createdAt || 0))

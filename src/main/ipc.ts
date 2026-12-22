@@ -39,16 +39,28 @@ import { checkForUpdates, installUpdate, updateStatus } from './updater'
 import { refreshTray } from './tray'
 
 /** 设置变更后需要立刻生效的副作用：主题、全局快捷键、开机自启、MCP、托盘文案 */
-export function applySettingsSideEffects(prev: Settings, next: Settings): { hotkeyError?: string } {
+export function applySettingsSideEffects(prev: Settings, next: Settings): { hotkeyError?: string; settings: Settings } {
   nativeTheme.themeSource = next.darkMode
   broadcast(EV.themeChanged, { dark: nativeTheme.shouldUseDarkColors })
 
+  let settings = next
+  let hotkeyError: string | undefined
   if (prev.hotkey !== next.hotkey) {
     const r = registerGlobalShortcut()
-    if (!r.ok && r.error) return { hotkeyError: r.error }
+    if (!r.ok && r.error) {
+      hotkeyError = r.error
+      // 新快捷键没生效（被占用 / 格式不对）：旧快捷键仍在工作，把设置回滚到旧值，
+      // 避免界面显示的组合和实际生效的不一致
+      try {
+        settings = saveSettings({ hotkey: prev.hotkey })
+      } catch {
+        /* 回滚失败时保持新值，仅提示错误 */
+      }
+    }
   }
 
-  if (process.platform !== 'darwin' || prev.launchAtLogin !== next.launchAtLogin) {
+  // 只比较前后值：之前条件写反，Windows 上每次保存设置都会重写开机自启项
+  if (prev.launchAtLogin !== next.launchAtLogin) {
     try {
       app.setLoginItemSettings({ openAtLogin: next.launchAtLogin })
     } catch {
@@ -61,7 +73,7 @@ export function applySettingsSideEffects(prev: Settings, next: Settings): { hotk
   }
   // 调小回收站保留天数后立即清理已超期笔记；设为 0（永不保留）则直接清空回收站
   if (prev.trashRetentionDays !== next.trashRetentionDays) purgeExpiredTrash()
-  return {}
+  return hotkeyError ? { hotkeyError, settings } : { settings }
 }
 
 function notify(title: string, body: string): void {
@@ -80,16 +92,16 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     const prev = loadSettings()
     const next = saveSettings(patch || {})
     const side = applySettingsSideEffects(prev, next)
-    broadcast(EV.settingsChanged, next)
+    broadcast(EV.settingsChanged, side.settings)
     refreshTray()
-    return { settings: next, ...side }
+    return side.hotkeyError ? { settings: side.settings, hotkeyError: side.hotkeyError } : { settings: side.settings }
   })
   ipcMain.handle('settings:reset', () => {
     const prev = loadSettings()
     const next = resetSettings()
-    applySettingsSideEffects(prev, next)
-    broadcast(EV.settingsChanged, next)
-    return next
+    const side = applySettingsSideEffects(prev, next)
+    broadcast(EV.settingsChanged, side.settings)
+    return side.settings
   })
   ipcMain.handle('settings:apply-provider', (_e, id: string) => {
     const prev = loadSettings()
@@ -195,12 +207,27 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     query: String(query || ''),
     notes: searchLocal(String(query || ''), Number(limit) || 20),
   }))
-  ipcMain.handle('search:ai', async (_e, query: string, limit?: number) =>
-    aiSearch(String(query || ''), {
-      limit: Number(limit) || 20,
-      onBatch: (done, total) => broadcast(EV.searchProgress, { done, total }),
-    })
-  )
+  let activeAiSearch: AbortController | null = null
+  ipcMain.handle('search:ai', async (_e, query: string, limit?: number) => {
+    // 新搜索开始时取消上一次还没跑完的 AI 检索，避免旧请求继续耗 token 或覆盖新结果
+    activeAiSearch?.abort()
+    const controller = new AbortController()
+    activeAiSearch = controller
+    try {
+      return await aiSearch(String(query || ''), {
+        limit: Number(limit) || 20,
+        signal: controller.signal,
+        onBatch: (done, total) => broadcast(EV.searchProgress, { done, total }),
+      })
+    } finally {
+      if (activeAiSearch === controller) activeAiSearch = null
+    }
+  })
+  ipcMain.handle('search:cancel', () => {
+    activeAiSearch?.abort()
+    activeAiSearch = null
+    return { ok: true }
+  })
 
   /* ---------------- 导出 / 导入 ---------------- */
   ipcMain.handle('export:markdown', () => exportMarkdownInteractive(getWin()))

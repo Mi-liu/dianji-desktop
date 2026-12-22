@@ -30,7 +30,6 @@ function fileNameOf(id: string): string {
 
 function ensureLoaded(): void {
   if (loaded) return
-  loaded = true
   const dir = notesDir()
   try {
     fs.mkdirSync(dir, { recursive: true })
@@ -55,6 +54,8 @@ function ensureLoaded(): void {
       console.warn('[dianji] 跳过损坏的笔记文件', file, e)
     }
   }
+  // 目录读取成功后才标记已加载；失败时保持未加载，下次调用会重试，而不是永久空列表
+  loaded = true
 }
 
 function normalizeNote(note: Note): Note {

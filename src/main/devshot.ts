@@ -10,6 +10,8 @@ import fs from 'node:fs'
  *   DIANJI_SHOT=shot.png DIANJI_SHOT_TARGET=quick npx electron .
  */
 export function maybeRunDevShot(win: BrowserWindow, openQuick?: () => void): void {
+  // 正式包不响应调试环境变量，避免被外部注入任意 JS
+  if (app.isPackaged) return
   const file = process.env['DIANJI_SHOT']
   if (!file) return
 

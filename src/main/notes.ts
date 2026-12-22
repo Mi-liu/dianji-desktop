@@ -131,22 +131,30 @@ async function backgroundClassify(id: string, organize = false): Promise<void> {
 export function updateNote(id: string, patch: NotePatch): Note {
   const doc = getNote(id)
   if (!doc) throw new Error('笔记不存在')
-  if (patch.text !== undefined) {
-    const t = String(patch.text).trim()
+  const p = (patch || {}) as NotePatch
+  if (p.text !== undefined) {
+    const t = String(p.text).trim()
     if (!t) throw new Error('正文不能为空')
     if (t.length > MAX_TEXT) throw new Error('内容太长（超过 10 万字符），请拆分后再存')
   }
+  const rawText = p.rawText !== undefined ? String(p.rawText).trim() : doc.rawText
   const next: Note = {
+    // 只接受 NotePatch 白名单里的字段，避免调用方夹带 id / createdAt / deletedAt 等意外覆盖
     ...doc,
-    ...patch,
-    text: patch.text !== undefined ? String(patch.text).trim() : doc.text,
-    title: patch.title !== undefined ? String(patch.title).trim().slice(0, 60) || doc.title : doc.title,
-    category: patch.category !== undefined ? normalizeCategoryPath(patch.category) : doc.category,
-    tags: patch.tags ? normalizeTags(patch.tags) : doc.tags,
-    keywords: patch.keywords ? normalizeTags(patch.keywords, 8) : doc.keywords,
+    text: p.text !== undefined ? String(p.text).trim() : doc.text,
+    title: p.title !== undefined ? String(p.title).trim().slice(0, 60) || doc.title : doc.title,
+    category: p.category !== undefined ? normalizeCategoryPath(p.category) : doc.category,
+    tags: Array.isArray(p.tags) ? normalizeTags(p.tags) : doc.tags,
+    keywords: Array.isArray(p.keywords) ? normalizeTags(p.keywords, 8) : doc.keywords,
+    summary: p.summary !== undefined ? String(p.summary).trim().slice(0, 120) : doc.summary,
+    ai: p.ai !== undefined ? Boolean(p.ai) : doc.ai,
+    aiPending: p.aiPending !== undefined ? Boolean(p.aiPending) : doc.aiPending,
+    aiError: p.aiError !== undefined ? String(p.aiError) : doc.aiError,
     // 保证严格递增：同一毫秒内的两次修改也能被后台归类识别为「用户动过」
     updatedAt: Math.max(Date.now(), (Number(doc.updatedAt) || 0) + 1),
   }
+  if (rawText) next.rawText = rawText
+  else delete next.rawText
   const saved = putNote(next)
   emitNote(saved, 'updated')
   return saved

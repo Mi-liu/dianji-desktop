@@ -24,6 +24,12 @@ const inputEl = ref<HTMLInputElement | null>(null)
 const scrollEl = ref<HTMLElement | null>(null)
 const showTop = ref(false)
 
+/** 首屏只渲染前 N 条，滚动到底部附近再追加，避免上千条笔记一次性生成大量 DOM */
+const PAGE_SIZE = 80
+const renderLimit = ref(PAGE_SIZE)
+const shownVisible = computed(() => notes.visible.slice(0, renderLimit.value))
+const hasMore = computed(() => renderLimit.value < notes.visible.length)
+
 /** 「分类树」分组视图：只保留当前可见笔记所属的分类，父分类在前、子分类缩进 */
 const groups = computed(() => {
   const map = new Map<string, typeof notes.visible>()
@@ -43,7 +49,11 @@ const groups = computed(() => {
   for (const p of map.keys()) {
     if (!order.some((o) => o.path === p)) order.push({ path: p, label: p, depth: 0 })
   }
-  return order.map((o) => ({ ...o, items: map.get(o.path) || [] }))
+  const shownIds = new Set(shownVisible.value.map((n) => n.id))
+  return order.map((o) => {
+    const items = map.get(o.path) || []
+    return { ...o, items, shown: items.filter((n) => shownIds.has(n.id)), count: items.length }
+  })
 })
 
 /** 骨架屏文案：首次加载 vs 搜索中 */
@@ -79,17 +89,39 @@ watch(
   }
 )
 
+/** 选中项可能被键盘移到尚未渲染的位置：把渲染窗口扩到能覆盖它，再滚进可视区 */
+function ensureSelectedRendered(): void {
+  const id = notes.selectedId
+  if (!id) return
+  const idx = notes.visible.findIndex((n) => n.id === id)
+  if (idx >= renderLimit.value) renderLimit.value = Math.ceil((idx + 1) / PAGE_SIZE) * PAGE_SIZE
+}
+
+// 搜索词 / 筛选范围 / 搜索结果变化时回到首屏数量
+watch(
+  () => [notes.searchActive, notes.category, notes.tag, notes.searchNotes, notes.treeMode] as const,
+  () => {
+    renderLimit.value = PAGE_SIZE
+    ensureSelectedRendered()
+  }
+)
+
 /** 键盘 ↑↓ 选中后把当前行滚进可视区（无动画，避免连发时拖影） */
 watch(
   () => notes.selectedId,
   (id) => {
     if (!id) return
+    ensureSelectedRendered()
     void nextTick(() => document.getElementById(`nc-${id}`)?.scrollIntoView({ block: 'nearest' }))
   }
 )
 
 function onScroll(): void {
-  showTop.value = (scrollEl.value?.scrollTop || 0) > 320
+  const el = scrollEl.value
+  if (!el) return
+  showTop.value = el.scrollTop > 320
+  // 距底部不到 400px 时追加一页
+  if (hasMore.value && el.scrollHeight - el.scrollTop - el.clientHeight < 400) renderLimit.value += PAGE_SIZE
 }
 
 function clearQuery(): void {
@@ -317,27 +349,29 @@ async function mergeChecked(): Promise<void> {
 
         <template v-else-if="notes.visible.length">
           <template v-if="notes.treeMode">
-            <div v-for="g in groups" :key="g.path">
-              <div class="list-group-head" role="presentation" :style="{ paddingLeft: `${12 + g.depth * 12}px` }">
-                <span>{{ g.label }}</span>
-                <span>{{ g.items.length }}</span>
-              </div>
-              <NoteCard
-                v-for="n in g.items"
-                :key="n.id"
-                :note="n"
-                :active="n.id === notes.selectedId"
-                :checkable="notes.batchMode"
-                :checked="notes.checked.includes(n.id)"
-                :hide-category="hideCat(n)"
-                @open="notes.select(n.id)"
-                @check="notes.toggleChecked(n.id)"
-              />
-            </div>
+            <template v-for="g in groups" :key="g.path">
+              <template v-if="g.shown.length">
+                <div class="list-group-head" role="presentation" :style="{ paddingLeft: `${12 + g.depth * 12}px` }">
+                  <span>{{ g.label }}</span>
+                  <span>{{ g.count }}</span>
+                </div>
+                <NoteCard
+                  v-for="n in g.shown"
+                  :key="n.id"
+                  :note="n"
+                  :active="n.id === notes.selectedId"
+                  :checkable="notes.batchMode"
+                  :checked="notes.checked.includes(n.id)"
+                  :hide-category="hideCat(n)"
+                  @open="notes.select(n.id)"
+                  @check="notes.toggleChecked(n.id)"
+                />
+              </template>
+            </template>
           </template>
           <template v-else>
             <NoteCard
-              v-for="n in notes.visible"
+              v-for="n in shownVisible"
               :key="n.id"
               :note="n"
               :active="n.id === notes.selectedId"
@@ -348,6 +382,9 @@ async function mergeChecked(): Promise<void> {
               @check="notes.toggleChecked(n.id)"
             />
           </template>
+          <div v-if="hasMore" class="list-more" role="presentation">
+            已显示 {{ shownVisible.length }} / {{ notes.visible.length }} 条，继续滚动加载
+          </div>
         </template>
 
         <div v-else-if="notes.loadError" class="empty">

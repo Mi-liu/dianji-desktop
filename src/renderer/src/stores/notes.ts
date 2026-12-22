@@ -336,12 +336,18 @@ export const useNotesStore = defineStore('notes', () => {
 
   /* ---------------- 检索 ---------------- */
 
+  // 搜索请求序号：只有最新一次请求的结果才允许写回状态，避免慢的旧请求覆盖新结果
+  let searchSeq = 0
+
   async function runSearch(mode: 'ai' | 'local' = searchMode.value): Promise<void> {
     const q = query.value.trim()
     if (!q) {
       ElMessage.info('输入关键词或一句话')
       return
     }
+    const seq = ++searchSeq
+    // 先取消上一次还没跑完的 AI 检索，避免继续消耗 token
+    void api.search.cancel().catch(() => {})
     searchMode.value = mode
     searchActive.value = true
     searching.value = true
@@ -351,23 +357,30 @@ export const useNotesStore = defineStore('notes', () => {
     searchNotes.value = []
     try {
       const r = mode === 'ai' ? await api.search.ai(q, 20) : await api.search.local(q, 20)
+      if (seq !== searchSeq) return
       searchNotes.value = r.notes
       searchReason.value = r.reason || ''
       if (!r.notes.length) searchError.value = mode === 'ai' ? 'AI 没挑出相关的笔记，换个说法或点「字面」试试' : '没有字面匹配的笔记'
     } catch (e) {
+      if (seq !== searchSeq) return
       searchError.value = String((e as Error)?.message || e)
     } finally {
-      searching.value = false
-      searchProgress.value = null
+      if (seq === searchSeq) {
+        searching.value = false
+        searchProgress.value = null
+      }
     }
   }
 
   function exitSearch(): void {
+    searchSeq++
+    void api.search.cancel().catch(() => {})
     searchActive.value = false
     searchError.value = ''
     searchReason.value = ''
     searchNotes.value = []
     searching.value = false
+    searchProgress.value = null
     query.value = ''
   }
 
@@ -463,7 +476,7 @@ export const useNotesStore = defineStore('notes', () => {
       void load()
     })
     window.api.on.searchProgress((p) => {
-      searchProgress.value = p
+      if (searching.value) searchProgress.value = p
     })
     window.api.on.organizeProgress((p) => {
       const wasRunning = Boolean(organizeProgress.value?.running)
