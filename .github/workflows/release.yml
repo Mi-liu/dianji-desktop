@@ -19,7 +19,7 @@ jobs:
     name: Build Windows installer
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # 需要完整历史与旧标签，用于生成「自上一版本以来」的更新说明
           fetch-depth: 0
