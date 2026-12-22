@@ -1,0 +1,235 @@
+/* ---------- 自定义主题调色盘 ---------- */
+
+.theme-row .theme-add-btn {
+  margin-left: 0;
+}
+
+.theme-add-btn .icon {
+  margin-right: 4px;
+}
+
+.palette-box {
+  margin-top: 2px;
+  padding: 12px;
+  border: 1px solid var(--line-faint);
+  border-radius: var(--r-lg);
+  background: var(--bg-inset);
+}
+
+.palette-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.palette-name {
+  width: 150px;
+}
+
+.palette-hex {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg-secondary);
+  letter-spacing: 0.02em;
+}
+
+.palette-fg-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.palette-fg-label {
+  color: var(--fg-secondary);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.palette-fg-tip {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.palette-tip {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.palette-tip-live {
+  color: var(--accent);
+}
+
+.custom-theme-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.custom-theme-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 4px 0 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--bg-panel);
+  color: var(--fg-secondary);
+  font-size: 13px;
+  line-height: 19px;
+  transition: border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
+}
+
+.custom-theme-chip.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.custom-theme-chip.editing {
+  border-style: dashed;
+  border-color: var(--accent);
+}
+
+.custom-theme-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--r-pill);
+  background: var(--sw, var(--accent));
+}
+
+.custom-theme-hex {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.custom-theme-fg {
+  padding: 0 5px;
+  border-radius: var(--r-xs);
+  background: var(--bg-inset);
+  color: var(--fg-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.custom-theme-edit,
+.custom-theme-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+
+.custom-theme-edit:hover,
+.custom-theme-edit.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.custom-theme-x:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.custom-theme-edit:focus-visible,
+.custom-theme-x:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pills-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--bg-inset);
+  transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+
+.pills-box:focus-within {
+  border-color: var(--accent);
+  background: var(--bg-panel);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.pills-entry {
+  flex: 1;
+  min-width: 120px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  outline: none;
+}
+
+.pills-entry::placeholder {
+  color: var(--muted);
+}
+
+.kv-inline-note {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 18px;
+  word-break: break-all;
+}
+
+/* AI 配置完整度（措辞只描述字段是否齐全，不代表接口连通） */
+.ai-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.ai-state .dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--ok);
+  box-shadow: 0 0 0 3px var(--ok-soft);
+}
+
+.ai-state.warn .dot {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px var(--warn-soft);
+}
+
+.ai-state.info .dot {
+  background: var(--info);
+  box-shadow: 0 0 0 3px var(--info-soft);
+}
