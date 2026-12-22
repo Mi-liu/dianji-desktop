@@ -1,6 +1,6 @@
 {
   "name": "dianji-desktop",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "典记：随手记，AI 自动归档归类，一句话找回",
   "main": "./out/main/index.js",
   "author": "dianji",
@@ -36,18 +36,17 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "build": "npm run typecheck && electron-vite build",
     "pack:dir": "npm run build && electron-builder --win --dir",
     "pack:win": "npm run build && electron-builder --win",
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11",
-    "highlight.js": "^11.13.0",
-    "katex": "^0.19.1",
-    "md-editor-v3": "^7.1.2",
-    "prettier": "^3.10.3",
-    "screenfull": "^6.0.2"
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "@electron-toolkit/preload": "^3.0.2",
@@ -58,9 +57,15 @@
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "element-plus": "^2.14.10",
+    "highlight.js": "^11.13.0",
+    "katex": "^0.19.1",
+    "md-editor-v3": "^7.1.2",
     "pinia": "^4.1.1",
+    "prettier": "^3.10.3",
+    "screenfull": "^6.0.2",
     "typescript": "^5.9.3",
     "vite": "^8.4.4",
+    "vitest": "^5.1.2",
     "vue": "^3.5.48",
     "vue-tsc": "^3.4.3"
   }

@@ -47,15 +47,30 @@ function persistBounds(win: BrowserWindow): void {
 
 export function createMainWindow(): BrowserWindow {
   const saved = loadSettings().windowBounds
-  const area = screen.getPrimaryDisplay().workAreaSize
+  const display = screen.getPrimaryDisplay()
+  const area = display.workAreaSize
   const width = Math.min(Math.max(saved?.width || 1320, 1000), area.width)
   const height = Math.min(Math.max(saved?.height || 860, 640), area.height)
+
+  // 保存的位置可能来自已拔掉的外接屏：只有与某块屏的工作区有交集时才沿用，否则交给 Electron 居中
+  let x: number | undefined
+  let y: number | undefined
+  const sx = saved?.x
+  const sy = saved?.y
+  if (typeof sx === 'number' && typeof sy === 'number' && Number.isFinite(sx) && Number.isFinite(sy)) {
+    const wa = screen.getDisplayMatching({ x: sx, y: sy, width, height }).workArea
+    const overlaps = sx + width > wa.x && sx < wa.x + wa.width && sy + height > wa.y && sy < wa.y + wa.height
+    if (overlaps) {
+      x = Math.min(Math.max(sx, wa.x), wa.x + wa.width - width)
+      y = Math.min(Math.max(sy, wa.y), wa.y + wa.height - height)
+    }
+  }
 
   const win = new BrowserWindow({
     width,
     height,
-    x: saved?.x,
-    y: saved?.y,
+    x,
+    y,
     minWidth: 1000,
     minHeight: 640,
     show: false,

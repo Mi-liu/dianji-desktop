@@ -1,0 +1,41 @@
+/* ---------------- 响应式断点（集中一处，放在组件规则之后才能覆盖基础规则） ---------------- */
+
+/* 中栏先收 36px，保住阅读列 */
+@media (max-width: 1211px) {
+  .main-surface {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+}
+
+/* 再藏左栏，中栏回到 320 */
+@media (max-width: 1179px) {
+  .workspace {
+    grid-template-columns: 0 minmax(0, 1fr);
+  }
+  .main-surface {
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+  .col-left {
+    display: none;
+  }
+}
+
+/* 窄窗收左右 padding，阅读列恒 560 */
+@media (max-width: 1239px) {
+  .detail-head,
+  .detail-scroll,
+  .append-dock,
+  .pane-scroll {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .settings-head {
+    margin-left: -24px;
+    margin-right: -24px;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .main-footer {
+    padding-right: 20px;
+  }
+}

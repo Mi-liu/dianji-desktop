@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, safeStorage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -137,6 +137,49 @@ function normalizeTrashRetentionDays(input: unknown): number {
 
 let cache: Settings | null = null
 
+/* ============================ API Key 加密存储 ============================ */
+// 磁盘上的 apiKey / asrApiKey 用系统凭据加密（Windows DPAPI / macOS Keychain / Linux keyring）；
+// 内存与渲染层拿到的仍是明文。旧版本留下的明文值在读取时原样兼容，下次保存时自动加密。
+
+const SECRET_FIELDS = ['apiKey', 'asrApiKey'] as const
+const SECRET_PREFIX = 'enc:v1:'
+
+function encryptionAvailable(): boolean {
+  try {
+    return safeStorage.isEncryptionAvailable()
+  } catch {
+    return false
+  }
+}
+
+/** 写盘前加密；系统不支持加密时退回明文，避免 Key 丢失 */
+function encryptSecret(value: unknown): string {
+  const s = String(value == null ? '' : value)
+  if (!s || !encryptionAvailable()) return s
+  try {
+    return SECRET_PREFIX + safeStorage.encryptString(s).toString('base64')
+  } catch (e) {
+    console.warn('[dianji] 加密 API Key 失败，按明文保存', e)
+    return s
+  }
+}
+
+/** 读取时解密；没有前缀视为旧版明文直接返回 */
+function decryptSecret(value: unknown): string {
+  const s = typeof value === 'string' ? value : ''
+  if (!s || !s.startsWith(SECRET_PREFIX)) return s
+  if (!encryptionAvailable()) {
+    console.warn('[dianji] 系统凭据服务不可用，无法解密已保存的 API Key，请在设置里重新填写')
+    return ''
+  }
+  try {
+    return safeStorage.decryptString(Buffer.from(s.slice(SECRET_PREFIX.length), 'base64'))
+  } catch (e) {
+    console.warn('[dianji] 解密 API Key 失败，请在设置里重新填写', e)
+    return ''
+  }
+}
+
 export function dataDir(): string {
   return app.getPath('userData')
 }
@@ -171,6 +214,9 @@ export function loadSettings(): Settings {
     console.warn('[dianji] 读取设置失败', e)
   }
   const merged = { ...DEFAULTS, ...saved } as Settings
+  for (const field of SECRET_FIELDS) {
+    merged[field] = decryptSecret((saved as Record<string, unknown>)[field])
+  }
   merged.categories = normalizeCategories(merged.categories)
   migrateLegacyCustomThemes(saved, merged)
   delete (merged as unknown as Record<string, unknown>).customColor
@@ -201,7 +247,10 @@ export function saveSettings(patch: Partial<Settings>): Settings {
     fs.mkdirSync(dataDir(), { recursive: true })
     const file = settingsFile()
     const tmp = file + '.tmp'
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8')
+    // 写盘的是加密副本，内存 cache 仍保留明文供主进程直接使用
+    const toDisk: Record<string, unknown> = { ...next }
+    for (const field of SECRET_FIELDS) toDisk[field] = encryptSecret(next[field])
+    fs.writeFileSync(tmp, JSON.stringify(toDisk, null, 2), 'utf8')
     fs.renameSync(tmp, file)
   } catch (e) {
     console.error('[dianji] 保存设置失败', e)

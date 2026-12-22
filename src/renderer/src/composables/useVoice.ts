@@ -16,16 +16,29 @@ export function useVoice() {
   const seconds = ref(0)
 
   let recorder: MediaRecorder | null = null
+  let stream: MediaStream | null = null
   let chunks: Blob[] = []
   let timer: number | null = null
+  let starting = false
+  let disposed = false
 
   void api.asr.ready().then((v) => (ready.value = v))
   const off = api.on.settingsChanged(() => {
     void api.asr.ready().then((v) => (ready.value = v))
   })
   onBeforeUnmount(() => {
+    disposed = true
     stopTimer()
-    if (recorder && recorder.state !== 'inactive') recorder.stop()
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop()
+      } catch {
+        /* ignore */
+      }
+    }
+    recorder = null
+    stopStream()
+    recording.value = false
     off()
   })
 
@@ -33,6 +46,14 @@ export function useVoice() {
     if (timer != null) {
       window.clearInterval(timer)
       timer = null
+    }
+  }
+
+  /** 释放麦克风轨道，避免录音结束/组件卸载后麦克风指示灯一直亮着 */
+  function stopStream(): void {
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop())
+      stream = null
     }
   }
 
@@ -50,12 +71,20 @@ export function useVoice() {
   }
 
   function startRecording(): void {
+    // 权限弹窗期间快速双击会并发进入两次 getUserMedia，用锁保证只开一路录音
+    if (starting || recording.value) return
+    starting = true
     void (async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        const media = await navigator.mediaDevices.getUserMedia({ audio: true })
+        if (disposed) {
+          media.getTracks().forEach((t) => t.stop())
+          return
+        }
+        stream = media
         // opus 在 webm 容器里兼容性最好，whisper 系后端都认
         const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm'
-        recorder = new MediaRecorder(stream, { mimeType: mime })
+        recorder = new MediaRecorder(media, { mimeType: mime })
         chunks = []
         recorder.ondataavailable = (e) => {
           if (e.data.size) chunks.push(e.data)
@@ -65,7 +94,10 @@ export function useVoice() {
         seconds.value = 0
         timer = window.setInterval(() => (seconds.value += 1), 1000)
       } catch (e) {
+        stopStream()
         ElMessage.error('拿不到麦克风权限：' + String((e as Error)?.message || e))
+      } finally {
+        starting = false
       }
     })()
   }
@@ -76,11 +108,15 @@ export function useVoice() {
     stopTimer()
     const blob = await new Promise<Blob>((resolve) => {
       rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType || 'audio/webm' }))
-      rec.stop()
-      rec.stream.getTracks().forEach((t) => t.stop())
+      try {
+        rec.stop()
+      } catch {
+        resolve(new Blob(chunks, { type: rec.mimeType || 'audio/webm' }))
+      }
     })
     recording.value = false
     recorder = null
+    stopStream()
     if (!blob.size) {
       ElMessage.warning('录音太短，没听清')
       return null

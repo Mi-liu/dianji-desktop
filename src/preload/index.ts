@@ -10,23 +10,12 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 /**
- * IPC 传参净化：渲染层的 Vue reactive 对象（Proxy）无法被 Electron 的结构化克隆
- * 处理，直接 invoke 会抛 "An object could not be cloned."。
- * 在 IPC 边界统一把对象参数转成纯数据（JSON 往返），调用方无需逐个记得处理。
- * 基本类型原样返回；不可序列化的值回退为原值，交由主进程报错。
+ * 包一层 invoke，泛型透传返回类型，保持 NotebookApi 契约。
+ * 参数净化（把 Vue reactive Proxy 转成纯数据）统一由渲染层的 renderer/src/api.ts 完成，
+ * 这里不再重复 JSON 往返，避免大对象被序列化两次。
  */
-function plain<T>(value: T): T {
-  if (value === null || typeof value !== 'object') return value
-  try {
-    return JSON.parse(JSON.stringify(value)) as T
-  } catch {
-    return value
-  }
-}
-
-/** 包一层 invoke，自动净化所有参数；泛型透传返回类型，保持 NotebookApi 契约 */
 function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
-  return ipcRenderer.invoke(channel, ...args.map(plain)) as Promise<T>
+  return ipcRenderer.invoke(channel, ...args) as Promise<T>
 }
 
 const api: NotebookApi = {
@@ -76,6 +65,7 @@ const api: NotebookApi = {
   search: {
     local: (query: string, limit?: number) => invoke('search:local', query, limit),
     ai: (query: string, limit?: number) => invoke('search:ai', query, limit),
+    cancel: () => invoke('search:cancel'),
   },
   exporter: {
     markdown: () => invoke('export:markdown'),

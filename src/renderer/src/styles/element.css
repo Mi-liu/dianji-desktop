@@ -1,0 +1,303 @@
+/* ---------------- Element Plus：集中覆写到末尾 ---------------- */
+
+.el-button {
+  gap: 6px;
+  border-radius: var(--r-md);
+  font-weight: 500;
+}
+
+.el-button .icon {
+  flex: none;
+}
+
+.compose-foot .el-button,
+.append-dock .el-button {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.el-button--small {
+  height: 32px;
+  border-radius: var(--r-md);
+  font-size: 13px;
+}
+
+.el-button--primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.el-button--primary:hover,
+.el-button--primary:focus {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+  color: var(--accent-fg);
+}
+
+.el-button--primary.is-loading {
+  background: var(--accent-hover);
+  color: var(--accent-fg);
+}
+
+.el-button.is-text {
+  color: var(--fg-secondary);
+}
+
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper,
+.el-input-number {
+  border-radius: var(--r-md);
+  background: var(--bg-inset) !important;
+  box-shadow: 0 0 0 1px var(--line) inset !important;
+}
+
+.el-input__wrapper.is-focus,
+.el-textarea__inner:focus,
+.el-select__wrapper.is-focused {
+  background: var(--bg-panel) !important;
+  box-shadow: 0 0 0 1px var(--accent) inset, 0 0 0 3px var(--accent-ring) !important;
+}
+
+.el-input__inner,
+.el-textarea__inner {
+  color: var(--fg) !important;
+  font-size: 13px;
+}
+
+.el-textarea__inner {
+  line-height: 20px;
+}
+
+.el-dialog {
+  border: 0;
+  border-radius: var(--r-xl) !important;
+  background: var(--bg-panel) !important;
+  box-shadow: var(--shadow-3);
+}
+
+.el-dialog__title {
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.el-dialog__body {
+  color: var(--fg-secondary) !important;
+}
+
+/* 笔记弹窗（新建 / 编辑共用）：比旧版更宽，高度随视口自适应，正文区占满剩余空间。
+   Element Plus 自带的 16px 内边距与 header/body/footer 各自的 padding 会叠加，
+   这里清掉，统一由三段各自控制，内容左右缩进 24px。 */
+.el-dialog.note-dialog {
+  display: flex;
+  flex-direction: column;
+  height: min(860px, 88vh);
+  max-height: 88vh;
+  margin-bottom: 0 !important;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* 标题栏：固定 56px 高，标题、右侧模式切换与组件自带的关闭按钮同在一条中线上 */
+.note-dialog .el-dialog__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 56px;
+  margin: 0;
+  padding: 12px 60px 12px 24px;
+  border-bottom: 1px solid var(--line-faint);
+}
+
+/* 关闭按钮沿用 el-dialog 自带的 .el-dialog__headerbtn，只调尺寸与悬停态：
+   32×32 命中区、与标题栏垂直居中，悬停给柔和底色，不再是一个漂浮的小 × */
+.note-dialog .el-dialog__headerbtn {
+  top: 12px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  color: var(--muted);
+  font-size: 18px;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+
+.note-dialog .el-dialog__headerbtn .el-dialog__close {
+  color: inherit;
+  font-size: 18px;
+  transition: color var(--dur-1) var(--ease-out);
+}
+
+.note-dialog .el-dialog__headerbtn:hover,
+.note-dialog .el-dialog__headerbtn:focus-visible {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.note-dialog .el-dialog__headerbtn:active {
+  background: var(--bg-active);
+}
+
+.note-dialog .el-dialog__headerbtn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+
+.note-dialog .el-dialog__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 24px 8px;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.note-dialog.edit-dialog .el-dialog__body {
+  overflow-y: auto;
+}
+
+.note-dialog .el-dialog__footer {
+  flex: none;
+  padding: 12px 24px 18px;
+  border-top: 1px solid var(--line-faint);
+}
+
+.note-dialog-head {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.note-dialog-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--fg);
+  font-size: 17px;
+  line-height: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.note-dialog-title .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.note-dialog-mask .el-overlay-dialog {
+  overflow: hidden;
+}
+
+.note-dialog-mask {
+  background: var(--overlay) !important;
+}
+
+/* 编辑笔记表单：标题 + 分类并排，正文编辑器撑满剩余高度 */
+.note-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+
+.note-form .field {
+  margin-bottom: 0;
+}
+
+.note-form-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr);
+  gap: 16px;
+}
+
+.note-form .field-body {
+  flex: 1;
+  min-height: 220px;
+}
+
+.field-body > .md-editor {
+  flex: 1;
+  min-height: 0;
+  height: auto !important;
+}
+
+@media (max-width: 720px) {
+  .note-form-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.el-message {
+  border-radius: var(--r-md) !important;
+  font-size: 12.5px;
+}
+
+.el-tag {
+  border-radius: var(--r-sm);
+  font-size: 11.5px;
+}
+
+.el-switch__label {
+  color: var(--fg-secondary);
+  font-size: 12.5px;
+}
+
+/* 深色下亮色主色上的文字必须是深墨，不能是纯白 */
+.el-radio-button__original-radio:checked + .el-radio-button__inner {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: -1px 0 0 0 var(--accent);
+  color: var(--accent-fg);
+}
+
+.el-radio-button__inner {
+  border-color: var(--line);
+  background: var(--bg-panel);
+  color: var(--fg-secondary);
+}
+
+.el-checkbox__label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.el-radio-button__inner {
+  font-size: 12.5px;
+}
+
+.el-radio__label {
+  font-size: 12.5px;
+}
+
+.el-message-box {
+  border-radius: var(--r-xl);
+}
+
+/* 设置页：表单控件字号与页面 15/14/13 阶梯同步（只在设置页内放大，不影响弹窗等其它区域） */
+.settings-pane .el-input__inner,
+.settings-pane .el-textarea__inner,
+.settings-pane .el-select__wrapper,
+.settings-pane .el-radio__label,
+.settings-pane .el-button {
+  font-size: 14px;
+}
+
+.settings-pane .el-switch__label {
+  font-size: 13px;
+}
+
+.settings-popper .el-select-dropdown__item {
+  font-size: 14px;
+}

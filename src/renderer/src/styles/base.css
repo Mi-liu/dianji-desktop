@@ -1,0 +1,48 @@
+/* =========================================================
+   工作台样式
+   原则：一个画布两级表面（左栏凹面 / 中右栏凸面）；
+   1px 实线只留给必要的结构暗示；选中 = 中性底 + 主色竖条。
+   ========================================================= */
+
+.workspace {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  /* 第一行：中栏（笔记列表）+ 右栏（主内容区）合并成一张圆角面板；第二行留给底部状态条 */
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-sidebar);
+}
+
+/* 显式占位：左栏在窄窗用 display:none 收起后会退出自动排布，
+   不写 grid-column 的话主面板会掉进 0 宽的第 1 轨 */
+.workspace > .col-left {
+  grid-column: 1;
+  grid-row: 1 / -1;
+}
+
+/* 笔记列表 + 右侧主内容区：同一张带圆角的面板 */
+.main-surface {
+  display: grid;
+  grid-column: 2;
+  grid-row: 1;
+  grid-template-columns: 336px minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  margin: 10px 12px 6px 0;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-1);
+}
+
+.main-surface > .col-mid {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.main-surface > .col-right {
+  grid-column: 2;
+  grid-row: 1;
+}

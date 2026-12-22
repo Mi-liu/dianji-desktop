@@ -32,3 +32,6 @@ jobs:
       # build = typecheck:node + typecheck:web + electron-vite build
       - name: Typecheck & build
         run: npm run build
+
+      - name: Unit tests
+        run: npm test
