@@ -20,6 +20,7 @@ function noteMarkdown(n: Note): string {
     `keywords: [${keywords}]`,
     `createdAt: ${iso(n.createdAt)}`,
     `updatedAt: ${iso(n.updatedAt || n.createdAt)}`,
+    ...(n.pinned ? ['pinned: true'] : []),
     '---',
     '',
     `# ${n.title || '无标题'}`,

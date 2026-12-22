@@ -76,6 +76,9 @@ function normalizeNote(note: Note): Note {
   const deletedAt = Number(note.deletedAt)
   if (Number.isFinite(deletedAt) && deletedAt > 0) out.deletedAt = deletedAt
   else delete out.deletedAt
+  // 只保留 true，避免旧文件被批量写入无意义的 pinned: false
+  if (note.pinned) out.pinned = true
+  else delete out.pinned
   return out
 }
 
@@ -147,4 +150,45 @@ export function reloadNotes(): number {
   loaded = false
   ensureLoaded()
   return noteCount()
+}
+
+/**
+ * 用一批笔记整体替换笔记库（从备份恢复用）。
+ * 先逐个原子写入新文件，再删除不在新集合里的旧笔记文件；最后同步内存缓存。
+ * 返回写入的笔记总数（含回收站）。
+ */
+export function replaceAllNotes(notes: Note[]): number {
+  const dir = notesDir()
+  fs.mkdirSync(dir, { recursive: true })
+  const next = new Map<string, Note>()
+  const desired = new Map<string, Note>()
+  for (const raw of notes || []) {
+    if (!raw || !raw.id || typeof raw.text !== 'string') continue
+    const clean = normalizeNote(raw)
+    next.set(clean.id, clean)
+    desired.set(fileNameOf(clean.id) + '.json', clean)
+  }
+  for (const [file, note] of desired) {
+    const full = path.join(dir, file)
+    const tmp = full + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify(note, null, 2), 'utf8')
+    fs.renameSync(tmp, full)
+  }
+  let existing: string[] = []
+  try {
+    existing = fs.readdirSync(dir).filter((f) => f.endsWith('.json'))
+  } catch (e) {
+    console.warn('[dianji] 清理旧笔记文件失败', e)
+  }
+  for (const f of existing) {
+    if (desired.has(f)) continue
+    try {
+      fs.rmSync(path.join(dir, f), { force: true })
+    } catch (e) {
+      console.warn('[dianji] 删除旧笔记文件失败', f, e)
+    }
+  }
+  cache = next
+  loaded = true
+  return next.size
 }

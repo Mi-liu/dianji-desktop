@@ -82,6 +82,88 @@
   letter-spacing: 0.02em;
 }
 
+.nav-manage {
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 18px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out);
+}
+
+.nav-section:hover .nav-manage,
+.nav-manage:focus-visible {
+  opacity: 1;
+}
+
+.nav-manage:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.nav-manage:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+.tag-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 2px 8px 4px;
+}
+
+.tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--line-faint);
+  border-radius: var(--r-pill);
+  background: var(--bg-panel);
+  color: var(--fg-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+
+.tag-pill:hover {
+  border-color: var(--line-strong);
+  color: var(--fg);
+}
+
+.tag-pill.active {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.tag-pill .n {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tag-pill.active .n {
+  color: inherit;
+  opacity: 0.75;
+}
+
 .sys-nav-item {
   position: relative;
   display: flex;

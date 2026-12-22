@@ -124,7 +124,7 @@ const TOOLS = [
   },
   {
     name: 'update_note',
-    description: '修改一条笔记的标题 / 正文 / 分类 / 标签（只改传了的字段）。适合修正 AI 归类错的位置，或更新写错的内容。',
+    description: '修改一条笔记的标题 / 正文 / 分类 / 标签 / 置顶状态（只改传了的字段）。适合修正 AI 归类错的位置，或更新写错的内容。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -133,6 +133,7 @@ const TOOLS = [
         text: { type: 'string', description: '新正文（会整体替换旧正文）' },
         category: { type: 'string', description: '新分类路径，例如「工作/客户A」' },
         tags: { type: 'array', items: { type: 'string' }, description: '新标签列表（整体替换旧标签）' },
+        pinned: { type: 'boolean', description: '是否置顶' },
       },
       required: ['id'],
     },
@@ -158,6 +159,7 @@ function noteBrief(note: Note, tokens: string[] = [], withContent = false, excer
     tags: note.tags || [],
     keywords: note.keywords || [],
     summary: note.summary || '',
+    pinned: Boolean(note.pinned),
     createdAt: iso(note.createdAt),
     updatedAt: iso(note.updatedAt || note.createdAt),
     chars: String(note.text || '').length,
@@ -305,10 +307,11 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
       }
       if (typeof args.category === 'string' && args.category.trim()) patch.category = args.category.trim()
       if (Array.isArray(args.tags)) patch.tags = uniqList(args.tags as string[])
-      if (!Object.keys(patch).length) return { ok: false, error: '没有要改的字段，允许 title / text / category / tags' }
+      if (typeof args.pinned === 'boolean') patch.pinned = args.pinned
+      if (!Object.keys(patch).length) return { ok: false, error: '没有要改的字段，允许 title / text / category / tags / pinned' }
       try {
         const note = updateNote(id, patch)
-        return { ok: true, id: note.id, title: note.title, category: note.category, tags: note.tags }
+        return { ok: true, id: note.id, title: note.title, category: note.category, tags: note.tags, pinned: Boolean(note.pinned) }
       } catch (e) {
         return { ok: false, error: String((e as Error)?.message || e) }
       }

@@ -30,6 +30,8 @@ import { aiConfigured, aiSearch, applyProviderPreset, listModels, organizeText, 
 import { searchLocal } from './search'
 import { exportMarkdownInteractive } from './export'
 import { confirmImport, pickImport } from './import'
+import { backupInteractive, restoreBackupInteractive } from './backup'
+import { deleteCategory, deleteTag, renameCategory, renameTag } from './taxonomy'
 import { asrReady, transcribe } from './asr'
 import { mcpConnectionInfo, mcpStatus, restartMcp, startMcp } from './mcp'
 import { registerGlobalShortcut } from './shortcuts'
@@ -200,6 +202,14 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
   ipcMain.handle('categories:paths', () => categoryPaths())
   ipcMain.handle('categories:normalize', (_e, p: string) => normalizeCategoryPath(p))
 
+  /* ---------------- 标签 / 分类管理 ---------------- */
+  ipcMain.handle('taxonomy:rename-tag', (_e, oldTag: string, newTag: string) => renameTag(String(oldTag || ''), String(newTag || '')))
+  ipcMain.handle('taxonomy:delete-tag', (_e, tag: string) => deleteTag(String(tag || '')))
+  ipcMain.handle('taxonomy:rename-category', (_e, oldPath: string, newPath: string) =>
+    renameCategory(String(oldPath || ''), String(newPath || ''))
+  )
+  ipcMain.handle('taxonomy:delete-category', (_e, path: string) => deleteCategory(String(path || '')))
+
   /* ---------------- 检索 ---------------- */
   ipcMain.handle('search:local', (_e, query: string, limit?: number) => ({
     ok: true,
@@ -235,6 +245,21 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
   ipcMain.handle('import:confirm', (_e, root: string, rels: string[]) => {
     const r = confirmImport(String(root || ''), Array.isArray(rels) ? rels : [])
     if (r.added > 0) refreshTray()
+    return r
+  })
+
+  /* ---------------- 备份 / 恢复 ---------------- */
+  ipcMain.handle('backup:create', () => backupInteractive(getWin()))
+  ipcMain.handle('backup:restore', async () => {
+    const prev = loadSettings()
+    const r = await restoreBackupInteractive(getWin())
+    if (!r.ok) return r
+    // 恢复后让主题、快捷键、开机自启、MCP 等设置副作用立即生效，并通知界面重新加载
+    const next = loadSettings()
+    applySettingsSideEffects(prev, next)
+    broadcast(EV.settingsChanged, next)
+    broadcast(EV.notesReloaded, { total: allNotes().length })
+    refreshTray()
     return r
   })
 

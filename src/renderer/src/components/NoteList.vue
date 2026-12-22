@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { CategoryNode } from '@shared/types'
-import { useNotesStore } from '../stores/notes'
+import { useNotesStore, type SortBy } from '../stores/notes'
 import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import { useVoice } from '../composables/useVoice'
@@ -97,14 +97,18 @@ function ensureSelectedRendered(): void {
   if (idx >= renderLimit.value) renderLimit.value = Math.ceil((idx + 1) / PAGE_SIZE) * PAGE_SIZE
 }
 
-// 搜索词 / 筛选范围 / 搜索结果变化时回到首屏数量
+// 搜索词 / 筛选范围 / 搜索结果 / 排序方式变化时回到首屏数量
 watch(
-  () => [notes.searchActive, notes.category, notes.tag, notes.searchNotes, notes.treeMode] as const,
+  () => [notes.searchActive, notes.category, notes.tag, notes.searchNotes, notes.treeMode, notes.sortBy] as const,
   () => {
     renderLimit.value = PAGE_SIZE
     ensureSelectedRendered()
   }
 )
+
+function onSortChange(e: Event): void {
+  notes.setSortBy((e.target as HTMLSelectElement).value as SortBy)
+}
 
 /** 键盘 ↑↓ 选中后把当前行滚进可视区（无动画，避免连发时拖影） */
 watch(
@@ -248,6 +252,17 @@ async function mergeChecked(): Promise<void> {
         </div>
 
         <div class="mid-toolbar-right">
+          <select
+            class="sort-select"
+            :value="notes.sortBy"
+            title="列表排序方式（置顶笔记始终在前）"
+            aria-label="列表排序方式"
+            @change="onSortChange"
+          >
+            <option value="created">最新创建</option>
+            <option value="updated">最近更新</option>
+            <option value="title">按标题</option>
+          </select>
           <button
             type="button"
             class="tool-btn"
@@ -365,6 +380,7 @@ async function mergeChecked(): Promise<void> {
                   :hide-category="hideCat(n)"
                   @open="notes.select(n.id)"
                   @check="notes.toggleChecked(n.id)"
+                  @pin="notes.togglePin(n.id)"
                 />
               </template>
             </template>
@@ -380,6 +396,7 @@ async function mergeChecked(): Promise<void> {
               :hide-category="hideCat(n)"
               @open="notes.select(n.id)"
               @check="notes.toggleChecked(n.id)"
+              @pin="notes.togglePin(n.id)"
             />
           </template>
           <div v-if="hasMore" class="list-more" role="presentation">

@@ -62,6 +62,12 @@ const api: NotebookApi = {
     paths: () => invoke('categories:paths'),
     normalize: (path: string) => invoke('categories:normalize', path),
   },
+  taxonomy: {
+    renameTag: (oldTag: string, newTag: string) => invoke('taxonomy:rename-tag', oldTag, newTag),
+    deleteTag: (tag: string) => invoke('taxonomy:delete-tag', tag),
+    renameCategory: (oldPath: string, newPath: string) => invoke('taxonomy:rename-category', oldPath, newPath),
+    deleteCategory: (path: string) => invoke('taxonomy:delete-category', path),
+  },
   search: {
     local: (query: string, limit?: number) => invoke('search:local', query, limit),
     ai: (query: string, limit?: number) => invoke('search:ai', query, limit),
@@ -73,6 +79,10 @@ const api: NotebookApi = {
   importer: {
     pick: () => invoke('import:pick'),
     confirm: (root: string, rels: string[]) => invoke('import:confirm', root, rels),
+  },
+  backup: {
+    create: () => invoke('backup:create'),
+    restore: () => invoke('backup:restore'),
   },
   asr: {
     ready: () => invoke('asr:ready'),

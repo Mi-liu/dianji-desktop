@@ -30,6 +30,7 @@ interface ParsedNote {
   text: string
   createdAt: number
   updatedAt: number
+  pinned: boolean
 }
 
 /* ============================ front matter / 正文解析 ============================ */
@@ -148,6 +149,9 @@ function parseMarkdown(raw: string, fallback: { title: string; category: string;
   const categoryRaw = Object.prototype.hasOwnProperty.call(meta, 'category') ? parseScalar(meta.category) : ''
   const category = normalizeCategoryPath(categoryRaw || fallback.category)
 
+  const pinnedRaw = Object.prototype.hasOwnProperty.call(meta, 'pinned') ? parseScalar(meta.pinned).toLowerCase() : ''
+  const pinned = pinnedRaw === 'true' || pinnedRaw === '1' || pinnedRaw === 'yes'
+
   return {
     title: title.trim().slice(0, 60) || '无标题',
     category,
@@ -157,6 +161,7 @@ function parseMarkdown(raw: string, fallback: { title: string; category: string;
     text,
     createdAt,
     updatedAt,
+    pinned,
   }
 }
 
@@ -386,6 +391,7 @@ export function confirmImport(root: string, rels: string[]): ImportResult {
         ai: false,
         aiPending: false,
         aiError: '',
+        ...(parsed.pinned ? { pinned: true } : {}),
       }
       const saved = putNote(note)
       seen.add(sig)

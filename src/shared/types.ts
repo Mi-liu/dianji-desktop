@@ -41,6 +41,8 @@ export interface Note {
   aiPending: boolean
   /** 归类失败原因 */
   aiError: string
+  /** 是否置顶（置顶笔记在列表中优先显示） */
+  pinned?: boolean
   /** 检索命中的相关度（只在检索结果里出现） */
   score?: number
   /** 移入回收站的时间；存在即表示在回收站中（不参与列表、搜索与统计），到期后自动彻底删除 */
@@ -76,6 +78,7 @@ export interface NotePatch {
   ai?: boolean
   aiPending?: boolean
   aiError?: string
+  pinned?: boolean
 }
 
 export interface CategoryNode {
@@ -293,5 +296,43 @@ export interface ImportResult {
   added: number
   skipped: number
   failed: Array<{ rel: string; error: string }>
+  error?: string
+}
+
+/** 标签 / 分类批量维护结果 */
+export interface TaxonomyResult {
+  ok: boolean
+  /** 受影响的笔记条数 */
+  updated: number
+  error?: string
+}
+
+/** 删除分类的结果：分类下笔记会移动到 movedTo */
+export interface CategoryRemoveResult extends TaxonomyResult {
+  movedTo: string
+}
+
+/** 一键备份结果 */
+export interface BackupResult {
+  ok: boolean
+  canceled?: boolean
+  path?: string
+  noteCount?: number
+  trashCount?: number
+  size?: number
+  error?: string
+}
+
+/** 从备份恢复的结果 */
+export interface RestoreResult {
+  ok: boolean
+  canceled?: boolean
+  path?: string
+  noteCount?: number
+  trashCount?: number
+  /** 是否同时恢复了设置（API Key 等本机密钥始终保留当前值） */
+  settingsRestored?: boolean
+  /** 恢复前自动生成的当前数据安全备份路径 */
+  safetyBackup?: string
   error?: string
 }

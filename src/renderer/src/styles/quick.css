@@ -139,6 +139,13 @@
   line-height: 16px;
 }
 
+.q-draft {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
 .q-shake {
   animation: q-shake 240ms var(--ease-out);
 }

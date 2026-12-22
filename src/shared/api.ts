@@ -2,7 +2,9 @@ import type {
   AiStatus,
   AiTestResult,
   AppInfo,
+  BackupResult,
   CategoryNode,
+  CategoryRemoveResult,
   ExportResult,
   ImportResult,
   ImportScanResult,
@@ -15,9 +17,11 @@ import type {
   OrganizeBatchProgress,
   OrganizeResult,
   ProviderPreset,
+  RestoreResult,
   SearchResult,
   Settings,
   Stats,
+  TaxonomyResult,
   UpdateStatus,
 } from './types'
 
@@ -80,6 +84,17 @@ export interface NotebookApi {
     paths(): Promise<string[]>
     normalize(path: string): Promise<string>
   }
+  /** 标签与分类的批量管理：重命名 / 合并 / 删除 */
+  taxonomy: {
+    /** 重命名标签（所有笔记同步替换；目标标签已存在时自动合并） */
+    renameTag(oldTag: string, newTag: string): Promise<TaxonomyResult>
+    /** 从所有笔记中移除标签（笔记本身不删除） */
+    deleteTag(tag: string): Promise<TaxonomyResult>
+    /** 重命名分类（含子分类），目标分类已存在时自动合并 */
+    renameCategory(oldPath: string, newPath: string): Promise<TaxonomyResult>
+    /** 删除分类：分类及子分类下的笔记移到父分类（顶级分类移到「未分类」） */
+    deleteCategory(path: string): Promise<CategoryRemoveResult>
+  }
   search: {
     local(query: string, limit?: number): Promise<SearchResult>
     ai(query: string, limit?: number): Promise<SearchResult>
@@ -94,6 +109,11 @@ export interface NotebookApi {
     pick(): Promise<ImportScanResult>
     /** 把指定 root 下选中的 rel 列表真正导入 */
     confirm(root: string, rels: string[]): Promise<ImportResult>
+  }
+  /** 一键备份与恢复（zip 包含全部笔记与脱敏设置） */
+  backup: {
+    create(): Promise<BackupResult>
+    restore(): Promise<RestoreResult>
   }
   asr: {
     ready(): Promise<boolean>

@@ -69,6 +69,10 @@ async function doReclassify(): Promise<void> {
   await notes.reclassify(props.note.id)
 }
 
+async function doTogglePin(): Promise<void> {
+  await notes.togglePin(props.note.id)
+}
+
 async function doDelete(): Promise<void> {
   try {
     if (trashEnabled.value) {
@@ -152,6 +156,17 @@ function onAppendKey(e: KeyboardEvent): void {
           </template>
         </div>
         <div class="detail-actions">
+          <button
+            type="button"
+            class="icon-btn"
+            :class="{ on: note.pinned }"
+            :title="note.pinned ? '取消置顶' : '置顶这条笔记'"
+            :aria-label="note.pinned ? '取消置顶' : '置顶'"
+            :aria-pressed="Boolean(note.pinned)"
+            @click="doTogglePin"
+          >
+            <Icon name="pin" />
+          </button>
           <button type="button" class="icon-btn" title="编辑笔记（快捷键 E）" aria-label="编辑笔记" @click="ui.edit(note.id)">
             <Icon name="square-pen" />
           </button>

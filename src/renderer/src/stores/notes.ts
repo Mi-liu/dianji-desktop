@@ -7,6 +7,20 @@ import { buildTree, inCategory } from '../utils/tree'
 import { useSettingsStore } from './settings'
 
 export type PaneView = 'detail' | 'status' | 'settings' | 'trash'
+export type SortBy = 'created' | 'updated' | 'title'
+
+const SORT_STORAGE_KEY = 'dianji.sortBy'
+const titleCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+
+function loadSortBy(): SortBy {
+  try {
+    const v = localStorage.getItem(SORT_STORAGE_KEY)
+    if (v === 'created' || v === 'updated' || v === 'title') return v
+  } catch {
+    /* localStorage 不可用时用默认值 */
+  }
+  return 'created'
+}
 
 export const useNotesStore = defineStore('notes', () => {
   const settings = useSettingsStore()
@@ -37,6 +51,7 @@ export const useNotesStore = defineStore('notes', () => {
   const batchMode = ref(false)
   const checked = ref<string[]>([])
   const collapsed = ref<string[]>([])
+  const sortBy = ref<SortBy>(loadSortBy())
 
   /** 设为「永不保留」（0 天）时回收站入口隐藏，若正停在回收站页则回到详情页 */
   watch(
@@ -48,21 +63,35 @@ export const useNotesStore = defineStore('notes', () => {
 
   /* ---------------- 派生数据 ---------------- */
 
-  const sorted = computed(() => [...all.value].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)))
+  /** 置顶优先，其次按用户选择的排序方式（默认最新创建在前） */
+  const sorted = computed(() => {
+    const cmp = (a: Note, b: Note): number => {
+      const pin = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
+      if (pin) return pin
+      if (sortBy.value === 'updated') return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
+      if (sortBy.value === 'title') return titleCollator.compare(a.title || '', b.title || '')
+      return (b.createdAt || 0) - (a.createdAt || 0)
+    }
+    return [...all.value].sort(cmp)
+  })
+
+  /** 不受排序偏好影响的时间倒序（待归类 / 异常页保持最新在前） */
+  const newest = computed(() => [...all.value].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)))
 
   const tree = computed(() => buildTree(all.value, settings.categories))
 
-  const tags = computed(() => {
+  const allTags = computed(() => {
     const counts = new Map<string, number>()
     for (const n of all.value) for (const t of n.tags || []) counts.set(t, (counts.get(t) || 0) + 1)
     return [...counts.entries()]
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh'))
-      .slice(0, 24)
   })
 
-  const pending = computed(() => sorted.value.filter((n) => n.aiPending === true))
-  const failed = computed(() => sorted.value.filter((n) => !n.aiPending && !!n.aiError))
+  const tags = computed(() => allTags.value.slice(0, 24))
+
+  const pending = computed(() => newest.value.filter((n) => n.aiPending === true))
+  const failed = computed(() => newest.value.filter((n) => !n.aiPending && !!n.aiError))
   const abnormalCount = computed(() => pending.value.length + failed.value.length)
   const trashCount = computed(() => trash.value.length)
 
@@ -157,6 +186,25 @@ export const useNotesStore = defineStore('notes', () => {
     } catch (e) {
       ElMessage.error(String((e as Error)?.message || e))
       return null
+    }
+  }
+
+  /** 切换置顶：不修改内容，也不影响 updatedAt */
+  async function togglePin(id: string): Promise<void> {
+    const note = all.value.find((n) => n.id === id)
+    if (!note) return
+    const next = !note.pinned
+    const r = await update(id, { pinned: next })
+    if (r) ElMessage.success(next ? '已置顶' : '已取消置顶')
+  }
+
+  function setSortBy(next: SortBy): void {
+    if (next !== 'created' && next !== 'updated' && next !== 'title') return
+    sortBy.value = next
+    try {
+      localStorage.setItem(SORT_STORAGE_KEY, next)
+    } catch {
+      /* ignore */
     }
   }
 
@@ -519,9 +567,11 @@ export const useNotesStore = defineStore('notes', () => {
     batchMode,
     checked,
     collapsed,
+    sortBy,
     sorted,
     tree,
     tags,
+    allTags,
     pending,
     failed,
     abnormalCount,
@@ -535,6 +585,8 @@ export const useNotesStore = defineStore('notes', () => {
     removeIds,
     create,
     update,
+    togglePin,
+    setSortBy,
     reclassify,
     organizeAll,
     cancelOrganize,
