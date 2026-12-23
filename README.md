@@ -109,7 +109,7 @@
 }
 ```
 
-提供 9 个工具：`search_notes` / `get_note` / `list_notes` / `list_categories` / `save_note` / `append_note` / `update_note` / `delete_note` / `note_stats`，可直接让 AI 客户端搜索、读取、写入你的笔记。服务只监听 `127.0.0.1`，需要携带设置里的密钥。
+提供 9 个工具：`search_notes` / `get_note` / `list_notes` / `list_categories` / `export_notes` / `save_note` / `append_note` / `update_note` / `delete_note`，可直接让 AI 客户端搜索、读取、写入和导出你的笔记。服务只监听 `127.0.0.1`，需要携带设置里的密钥。
 
 ## 常见问题
 

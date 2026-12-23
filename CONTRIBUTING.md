@@ -21,6 +21,8 @@ npm run pack:dir     # 本地打包免安装目录版
 npm run pack:win     # 本地打包 Windows 安装包
 ```
 
+更完整的架构说明、本机环境坑与协作约定见 [docs/开发须知.md](docs/开发须知.md)（AI 编程工具请先读 [AGENTS.md](AGENTS.md)）。
+
 ## 分支与提交
 
 `main` 分支已开启保护，**不能直接推送**，所有改动请走 Pull Request：
@@ -46,13 +48,19 @@ npm run pack:win     # 本地打包 Windows 安装包
 ## 发布流程（维护者）
 
 ```bash
-npm version patch   # 或 minor / major，仅更新版本号并打 tag 前先提交
+# 1) 从最新 main 切分支，只更新版本号（package.json + package-lock.json）并提 PR
+git checkout -b chore/release-vX.Y.Z
+npm version patch --no-git-tag-version   # 或 minor / major
+git commit -am "chore: 发布 vX.Y.Z"
+git push -u origin chore/release-vX.Y.Z  # 然后开 PR，等 CI 通过后 Squash 合并
+
+# 2) 在合并后的 main 提交上打标签并推送，触发 Release 工作流
+git checkout main && git pull --ff-only
 git tag vX.Y.Z
-git push origin main
 git push origin vX.Y.Z
 ```
 
-推送 `v*` 标签后，GitHub Actions 会自动构建安装包并创建 Draft Release；确认资产（exe、blockmap、latest.yml）齐全后手动 Publish，应用内「检查更新」即可发现新版本。
+推送 `v*` 标签后，GitHub Actions 会自动构建安装包并创建 Draft Release；确认资产（exe、blockmap、latest.yml）齐全并核对版本号后手动 Publish（设为 Latest），应用内「检查更新」即可发现新版本。常见坑与详细步骤见 [docs/开发须知.md](docs/开发须知.md) 第 8 节。
 
 ## 协议
 
