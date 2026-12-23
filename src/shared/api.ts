@@ -152,6 +152,8 @@ export interface NotebookApi {
   }
   update: {
     check(): Promise<UpdateStatus>
+    /** 下载已发现的新版本（检查更新不会自动下载） */
+    download(): Promise<UpdateStatus>
     status(): Promise<UpdateStatus>
     install(): Promise<{ ok: boolean }>
   }

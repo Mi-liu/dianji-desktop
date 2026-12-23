@@ -105,6 +105,7 @@ const api: NotebookApi = {
   },
   update: {
     check: () => invoke('update:check'),
+    download: () => invoke('update:download'),
     status: () => invoke('update:status'),
     install: () => invoke('update:install'),
   },

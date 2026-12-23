@@ -100,6 +100,17 @@ const updateLabel = computed(() => {
   return u.message || u.state
 })
 
+/** 正在检查或下载时禁用「检查更新」按钮，避免重复触发 */
+const updateBusy = computed(() => {
+  const s = settings.update?.state
+  return s === 'checking' || s === 'downloading'
+})
+/** 已发现新版本或下载失败（版本号仍在）时展示下载按钮 */
+const canDownload = computed(() => {
+  const u = settings.update
+  return !!u && !!u.version && (u.state === 'available' || u.state === 'error')
+})
+
 function syncForm(): void {
   if (!settings.data) return
   Object.assign(form, settings.data)
@@ -372,6 +383,10 @@ async function checkUpdate(): Promise<void> {
   await settings.checkUpdate()
   ElMessage.info(updateLabel.value || '已发起检查')
 }
+
+async function startDownload(): Promise<void> {
+  await settings.downloadUpdate()
+}
 </script>
 
 <template>
@@ -625,10 +640,10 @@ async function checkUpdate(): Promise<void> {
             <div class="setting-row">
               <div class="setting-main">
                 <span class="setting-title">自动检查更新</span>
-                <span class="setting-desc">启动时自动检查新版本</span>
+                <span class="setting-desc">切到前台时静默检查，30 分钟内最多一次；发现新版本不会自动下载</span>
               </div>
               <div class="setting-ctl">
-                <el-switch v-model="form.autoUpdate" aria-label="启动时检查更新" />
+                <el-switch v-model="form.autoUpdate" aria-label="切到前台时自动检查更新" />
               </div>
             </div>
 
@@ -639,7 +654,10 @@ async function checkUpdate(): Promise<void> {
                   <span class="setting-desc">{{ updateLabel || '当前未发起检查' }}</span>
                 </div>
                 <div class="setting-ctl">
-                  <el-button size="small" @click="checkUpdate">检查更新</el-button>
+                  <el-button size="small" :disabled="updateBusy" @click="checkUpdate">检查更新</el-button>
+                  <el-button v-if="canDownload" size="small" type="primary" @click="startDownload">
+                    {{ settings.update?.state === 'error' ? '重新下载' : '下载更新' }}
+                  </el-button>
                   <el-button v-if="settings.update?.state === 'downloaded'" size="small" type="primary" @click="api.update.install()">
                     重启并安装
                   </el-button>
