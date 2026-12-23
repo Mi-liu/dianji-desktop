@@ -10,6 +10,13 @@
   flex: none;
 }
 
+/* 用 gap 排布的按钮行：清掉 Element Plus 给相邻按钮加的左外边距，
+   否则 flex-wrap 换行后，新一行首个按钮也会被缩进 */
+.row > .el-button + .el-button,
+.setting-actions > .el-button + .el-button {
+  margin-left: 0;
+}
+
 .compose-foot .el-button,
 .append-dock .el-button {
   height: 36px;
