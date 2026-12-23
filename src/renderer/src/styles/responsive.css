@@ -2,8 +2,8 @@
 
 /* 中栏先收 36px，保住阅读列 */
 @media (max-width: 1211px) {
-  .main-surface {
-    grid-template-columns: 300px minmax(0, 1fr);
+  .workspace {
+    --list-w: 300px;
   }
 }
 
@@ -11,11 +11,12 @@
 @media (max-width: 1179px) {
   .workspace {
     grid-template-columns: 0 minmax(0, 1fr);
-  }
-  .main-surface {
-    grid-template-columns: 320px minmax(0, 1fr);
+    --list-w: 320px;
   }
   .col-left {
+    display: none;
+  }
+  .pane-resizer-sidebar {
     display: none;
   }
 }

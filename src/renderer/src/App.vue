@@ -4,6 +4,8 @@ import { ElMessage } from 'element-plus'
 import { useNotesStore } from './stores/notes'
 import { useSettingsStore } from './stores/settings'
 import { useUiStore } from './stores/ui'
+import { usePaneLayout } from './composables/usePaneLayout'
+import { LIST_MIN, SIDEBAR_MAX, SIDEBAR_MIN } from './utils/paneLayout'
 import SidebarNav from './components/SidebarNav.vue'
 import NoteList from './components/NoteList.vue'
 import DetailPane from './components/DetailPane.vue'
@@ -21,6 +23,15 @@ import Icon from './components/Icon.vue'
 const notes = useNotesStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
+const {
+  sidebarWidth,
+  listWidth,
+  maxList,
+  dragging,
+  startDrag,
+  onResizerKeydown,
+  resetPane,
+} = usePaneLayout()
 
 onMounted(async () => {
   await settings.init()
@@ -162,10 +173,43 @@ function onKeydown(e: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="workspace">
+  <div
+    class="workspace"
+    :style="{ '--sidebar-w': `${sidebarWidth}px`, '--list-w': `${listWidth}px` }"
+  >
     <SidebarNav />
+    <div
+      class="pane-resizer pane-resizer-sidebar"
+      :class="{ dragging: dragging === 'sidebar' }"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="调整侧边栏宽度"
+      :aria-valuenow="sidebarWidth"
+      :aria-valuemin="SIDEBAR_MIN"
+      :aria-valuemax="SIDEBAR_MAX"
+      tabindex="0"
+      title="拖动调整侧边栏宽度，双击恢复默认"
+      @pointerdown="startDrag('sidebar', $event)"
+      @keydown="onResizerKeydown('sidebar', $event)"
+      @dblclick="resetPane('sidebar')"
+    />
     <div class="main-surface">
       <NoteList />
+      <div
+        class="pane-resizer pane-resizer-list"
+        :class="{ dragging: dragging === 'list' }"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整笔记列表宽度"
+        :aria-valuenow="listWidth"
+        :aria-valuemin="LIST_MIN"
+        :aria-valuemax="maxList"
+        tabindex="0"
+        title="拖动调整笔记列表宽度，双击恢复默认"
+        @pointerdown="startDrag('list', $event)"
+        @keydown="onResizerKeydown('list', $event)"
+        @dblclick="resetPane('list')"
+      />
       <main class="col-right">
         <DetailPane v-if="notes.view === 'detail' && notes.selected" :key="notes.selected.id" :note="notes.selected" />
         <div v-else-if="notes.view === 'detail' && notes.selectedId" class="right-pane">
