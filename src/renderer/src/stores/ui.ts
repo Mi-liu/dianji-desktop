@@ -2,6 +2,28 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useNotesStore } from './notes'
 
+export interface OnboardingState {
+  /** 是否成功完成过一次「测试连接」 */
+  tested: boolean
+  /** 用户是否跳过了引导 */
+  dismissed: boolean
+}
+
+const ONBOARDING_KEY = 'dianji.onboarding.v1'
+
+function loadOnboarding(): OnboardingState {
+  try {
+    const raw = localStorage.getItem(ONBOARDING_KEY)
+    if (raw) {
+      const obj = JSON.parse(raw) as Partial<OnboardingState>
+      return { tested: Boolean(obj?.tested), dismissed: Boolean(obj?.dismissed) }
+    }
+  } catch {
+    /* localStorage 不可用或内容损坏时重新开始 */
+  }
+  return { tested: false, dismissed: false }
+}
+
 /** 跨组件的小交互信号：新建/编辑弹窗、聚焦搜索框、列表回顶 */
 export const useUiStore = defineStore('ui', () => {
   const notes = useNotesStore()
@@ -15,6 +37,31 @@ export const useUiStore = defineStore('ui', () => {
   /** 标签 / 分类管理弹窗 */
   const taxonomyOpen = ref(false)
   const taxonomyTab = ref<'tag' | 'category'>('tag')
+  /** 批量编辑弹窗 */
+  const bulkDialogOpen = ref(false)
+  /** 首次使用引导的持久化状态（本地保存，不上传） */
+  const onboarding = ref<OnboardingState>(loadOnboarding())
+
+  function persistOnboarding(): void {
+    try {
+      localStorage.setItem(ONBOARDING_KEY, JSON.stringify(onboarding.value))
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** 设置页 / 引导卡片里「测试连接」成功时调用 */
+  function markConnectionTested(): void {
+    if (onboarding.value.tested) return
+    onboarding.value = { ...onboarding.value, tested: true }
+    persistOnboarding()
+  }
+
+  function dismissOnboarding(): void {
+    if (onboarding.value.dismissed) return
+    onboarding.value = { ...onboarding.value, dismissed: true }
+    persistOnboarding()
+  }
 
   const editing = computed(() => notes.all.find((n) => n.id === editingId.value) || null)
 
@@ -59,6 +106,14 @@ export const useUiStore = defineStore('ui', () => {
     taxonomyOpen.value = false
   }
 
+  function openBulkDialog(): void {
+    bulkDialogOpen.value = true
+  }
+
+  function closeBulkDialog(): void {
+    bulkDialogOpen.value = false
+  }
+
   return {
     editingId,
     editing,
@@ -69,6 +124,8 @@ export const useUiStore = defineStore('ui', () => {
     importing,
     taxonomyOpen,
     taxonomyTab,
+    bulkDialogOpen,
+    onboarding,
     edit,
     closeEdit,
     openCompose,
@@ -79,5 +136,9 @@ export const useUiStore = defineStore('ui', () => {
     closeImport,
     openTaxonomy,
     closeTaxonomy,
+    openBulkDialog,
+    closeBulkDialog,
+    markConnectionTested,
+    dismissOnboarding,
   }
 })

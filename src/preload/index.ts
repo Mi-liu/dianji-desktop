@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { NotebookApi } from '../shared/api'
-import type { Note, NoteDraft, NotePatch, OrganizeBatchProgress, Settings } from '../shared/types'
+import type { BulkUpdate, Note, NoteDraft, NotePatch, OrganizeBatchProgress, Settings } from '../shared/types'
 
 /** 事件订阅：包一层 ipcRenderer.on，返回取消订阅函数（组件卸载时用） */
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -43,6 +43,7 @@ const api: NotebookApi = {
     organizeStatus: () => invoke('notes:organize-status'),
     append: (id: string, text: string) => invoke('notes:append', id, text),
     merge: (ids: string[]) => invoke('notes:merge', ids),
+    bulkUpdate: (input: BulkUpdate) => invoke('notes:bulk-update', input),
     remove: (id: string) => invoke('notes:remove', id),
     removeMany: (ids: string[]) => invoke('notes:remove-many', ids),
     trash: () => invoke('notes:trash'),
@@ -83,6 +84,9 @@ const api: NotebookApi = {
   backup: {
     create: () => invoke('backup:create'),
     restore: () => invoke('backup:restore'),
+  },
+  diagnostics: {
+    export: () => invoke('diagnostics:export'),
   },
   asr: {
     ready: () => invoke('asr:ready'),

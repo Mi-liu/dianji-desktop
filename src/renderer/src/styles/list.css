@@ -283,10 +283,11 @@
 
 .merge-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 8px;
+  gap: 4px 6px;
+  min-height: 32px;
+  padding: 4px 8px;
   border-radius: var(--r-sm);
   background: var(--bg-active);
   color: var(--fg-secondary);

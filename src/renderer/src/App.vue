@@ -14,6 +14,7 @@ import TrashPane from './components/TrashPane.vue'
 import EditDialog from './components/EditDialog.vue'
 import ImportDialog from './components/ImportDialog.vue'
 import TaxonomyDialog from './components/TaxonomyDialog.vue'
+import BulkEditDialog from './components/BulkEditDialog.vue'
 import MainFooter from './components/MainFooter.vue'
 import Icon from './components/Icon.vue'
 
@@ -57,6 +58,8 @@ async function copySelected(): Promise<void> {
 function onKeydown(e: KeyboardEvent): void {
   // Esc 逐层关闭：键盘说明 → 新建/编辑弹窗 → 搜索结果 → 批量模式
   if (e.key === 'Escape') {
+    // 批量编辑弹窗由 el-dialog 自己处理 Esc（进行中时禁止关闭），这里只拦住其它全局快捷键
+    if (ui.bulkDialogOpen) return
     if (ui.taxonomyOpen) {
       ui.closeTaxonomy()
       return
@@ -86,7 +89,7 @@ function onKeydown(e: KeyboardEvent): void {
   }
 
   // 弹窗 / 键盘说明层内：除 Esc 外全部短路，避免误触 E/C/Enter
-  if (ui.composing || ui.editingId || ui.showKeys || ui.importing || ui.taxonomyOpen) return
+  if (ui.composing || ui.editingId || ui.showKeys || ui.importing || ui.taxonomyOpen || ui.bulkDialogOpen) return
 
   if (e.ctrlKey || e.metaKey) {
     if (e.key === 'n' || e.key === 'N') {
@@ -188,4 +191,5 @@ function onKeydown(e: KeyboardEvent): void {
   <EditDialog />
   <ImportDialog />
   <TaxonomyDialog />
+  <BulkEditDialog />
 </template>

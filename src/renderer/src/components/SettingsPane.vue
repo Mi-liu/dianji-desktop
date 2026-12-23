@@ -131,6 +131,7 @@ async function test(): Promise<void> {
   try {
     await save()
     const r = await api.ai.test()
+    ui.markConnectionTested()
     ElMessage.success(`连接正常，耗时 ${r.ms}ms，模型回复：${r.text}`)
   } catch (e) {
     ElMessage.error(String((e as Error)?.message || e))
@@ -178,6 +179,25 @@ async function openDataDir(): Promise<void> {
 
 const backingUp = ref(false)
 const restoring = ref(false)
+const exportingDiagnostics = ref(false)
+
+async function exportDiagnostics(): Promise<void> {
+  if (exportingDiagnostics.value) return
+  exportingDiagnostics.value = true
+  try {
+    const r = await api.diagnostics.export()
+    if (r.canceled) return
+    if (r.ok) {
+      await ElMessageBox.alert(`已导出诊断信息到：\n${r.path}`, '导出完成', { confirmButtonText: '好' })
+    } else {
+      ElMessage.error(r.error || '导出诊断信息失败')
+    }
+  } catch (e) {
+    ElMessage.error(String((e as Error)?.message || e))
+  } finally {
+    exportingDiagnostics.value = false
+  }
+}
 
 async function backupAll(): Promise<void> {
   if (backingUp.value) return
@@ -583,6 +603,15 @@ async function checkUpdate(): Promise<void> {
                 备份包含全部笔记（含回收站）和外观、分类等设置，不会写入 API Key、MCP key 等本机密钥。
                 恢复时会整体替换当前笔记并保留本机密钥；恢复前会自动把当前数据另存到
                 <span class="kv-inline-note">{{ settings.info?.dataDir }}/backups</span>。
+              </div>
+            </div>
+            <div class="setting">
+              <div class="row">
+                <el-button :loading="exportingDiagnostics" @click="exportDiagnostics">导出诊断信息</el-button>
+              </div>
+              <div class="note">
+                生成一份文本文件：版本与系统信息、主进程最近日志、脱敏后的配置摘要（不含 API Key、MCP key
+                等任何密钥），反馈问题时附上即可。
               </div>
             </div>
             <div class="setting-meta">
