@@ -154,6 +154,10 @@ export interface NotebookApi {
     check(): Promise<UpdateStatus>
     /** 下载已发现的新版本（检查更新不会自动下载） */
     download(): Promise<UpdateStatus>
+    /** 忽略当前发现的新版本，之后自动检查不再提示该版本 */
+    ignore(): Promise<UpdateStatus>
+    /** 取消忽略已跳过的版本，返回最新设置 */
+    clearIgnored(): Promise<Settings>
     status(): Promise<UpdateStatus>
     install(): Promise<{ ok: boolean }>
   }

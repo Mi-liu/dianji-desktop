@@ -169,6 +169,8 @@ export interface Settings {
   mcpPort: number
   mcpKey: string
   autoUpdate: boolean
+  /** 用户选择忽略的更新版本号（如 1.0.5）；自动检查不再提示该版本，可在设置中取消忽略 */
+  ignoredUpdateVersion: string
   /** 每天自动备份一次到 userData/backups/（保留最近若干份） */
   autoBackup: boolean
   /** 自动备份保留份数（可选 3 / 7 / 14 / 30） */
@@ -207,6 +209,12 @@ export interface UpdateStatus {
   message: string
   version: string
   percent: number
+  /** 新版本更新说明（纯文本，由 GitHub Release 正文转换而来） */
+  notes: string
+  /** 新版本对应的 GitHub Release 页面地址 */
+  releaseUrl: string
+  /** 上次检查更新的时间戳（毫秒），0 表示本次启动后还没检查过 */
+  lastCheckedAt: number
 }
 
 export interface KvItem {

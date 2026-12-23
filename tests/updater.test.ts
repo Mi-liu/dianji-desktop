@@ -20,16 +20,48 @@ const h = vi.hoisted(() => {
       appHandlers[ev] = cb
     }),
   }
-  const settings = { autoUpdate: true }
+  const settings = { autoUpdate: true, ignoredUpdateVersion: '' }
+  const saveSettings = vi.fn((patch: Record<string, unknown>) => {
+    Object.assign(settings, patch)
+    return { ...settings }
+  })
   const broadcast = vi.fn()
-  const win = { id: 1 }
-  return { handlers, appHandlers, autoUpdater, app, settings, broadcast, win }
+  const winState = { visible: true, minimized: false }
+  const win = {
+    id: 1,
+    isVisible: () => winState.visible,
+    isMinimized: () => winState.minimized,
+  }
+  const notifications: any[] = []
+  class Notification {
+    static isSupported = () => true
+    title: string
+    body: string
+    shown = false
+    handlers: Record<string, () => void> = {}
+    constructor(opts: { title?: string; body?: string }) {
+      this.title = opts.title || ''
+      this.body = opts.body || ''
+      notifications.push(this)
+    }
+    on(ev: string, cb: () => void) {
+      this.handlers[ev] = cb
+      return this
+    }
+    show() {
+      this.shown = true
+    }
+  }
+  return { handlers, appHandlers, autoUpdater, app, settings, saveSettings, broadcast, win, winState, notifications, Notification }
 })
 
-vi.mock('electron', () => ({ app: h.app }))
+vi.mock('electron', () => ({ app: h.app, Notification: h.Notification }))
 vi.mock('electron-updater', () => ({ autoUpdater: h.autoUpdater }))
-vi.mock('../src/main/settings', () => ({ loadSettings: () => h.settings }))
-vi.mock('../src/main/events', () => ({ EV: { updateStatus: 'event:update-status' }, broadcast: h.broadcast }))
+vi.mock('../src/main/settings', () => ({ loadSettings: () => h.settings, saveSettings: h.saveSettings }))
+vi.mock('../src/main/events', () => ({
+  EV: { updateStatus: 'event:update-status', settingsChanged: 'event:settings-changed' },
+  broadcast: h.broadcast,
+}))
 vi.mock('../src/main/windows', () => ({ getMainWindow: () => h.win }))
 
 type UpdaterModule = typeof import('../src/main/updater')
@@ -59,7 +91,12 @@ beforeEach(async () => {
   h.app.isPackaged = true
   h.app.on.mockClear()
   h.settings.autoUpdate = true
+  h.settings.ignoredUpdateVersion = ''
+  h.saveSettings.mockClear()
   h.broadcast.mockClear()
+  h.winState.visible = true
+  h.winState.minimized = false
+  h.notifications.length = 0
   mod = await import('../src/main/updater')
 })
 
@@ -192,7 +229,8 @@ describe('自动静默检查', () => {
 
     const s = await mod.autoCheckForUpdates()
     expect(s.state).toBe('idle')
-    expect(h.broadcast).not.toHaveBeenCalled()
+    expect(broadcastStates()).not.toContain('error')
+    expect(h.broadcast).toHaveBeenCalledWith('event:update-status', expect.objectContaining({ state: 'idle', lastCheckedAt: Date.now() }))
     expect(warn).toHaveBeenCalled()
   })
 
@@ -263,5 +301,118 @@ describe('initUpdater 触发时机', () => {
     expect(h.autoUpdater.checkForUpdates).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(h.autoUpdater.checkForUpdates).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('更新说明与发布页链接', () => {
+  it('把 Release 的 HTML 更新说明转成纯文本', () => {
+    const text = mod.notesToText('<h2>典记 v1.0.5</h2><h3>更新内容</h3><ul><li>修复 &amp; 优化 &lt;更新&gt;</li><li>第二项</li></ul>')
+    expect(text).toContain('典记 v1.0.5')
+    expect(text).toContain('• 修复 & 优化 <更新>')
+    expect(text).toContain('• 第二项')
+    expect(text).not.toContain('<h2>')
+    expect(text).not.toContain('<li>')
+  })
+
+  it('发现新版本时带上更新说明和 GitHub Release 链接', async () => {
+    h.autoUpdater.checkForUpdates.mockImplementation(async () => {
+      emit('update-available', {
+        version: '1.2.3',
+        releaseNotes: '<h3>更新内容</h3><ul><li>新增功能</li></ul>',
+      })
+    })
+
+    const s = await mod.checkForUpdates(true)
+    expect(s.notes).toContain('• 新增功能')
+    expect(s.releaseUrl).toBe('https://github.com/Mi-liu/dianji-desktop/releases/tag/v1.2.3')
+  })
+})
+
+describe('忽略此版本', () => {
+  it('忽略后自动检查不再提示该版本，手动检查提示已忽略', async () => {
+    h.autoUpdater.checkForUpdates.mockImplementation(async () => {
+      emit('update-available', { version: '1.2.3' })
+    })
+    await mod.checkForUpdates(true)
+
+    const s = mod.ignoreUpdate()
+    expect(h.saveSettings).toHaveBeenCalledWith({ ignoredUpdateVersion: '1.2.3' })
+    expect(h.settings.ignoredUpdateVersion).toBe('1.2.3')
+    expect(s.state).toBe('idle')
+    expect(h.broadcast).toHaveBeenCalledWith('event:settings-changed', expect.objectContaining({ ignoredUpdateVersion: '1.2.3' }))
+
+    h.broadcast.mockClear()
+    vi.setSystemTime(new Date('2026-01-01T00:31:00Z'))
+    await mod.autoCheckForUpdates()
+    expect(h.autoUpdater.checkForUpdates).toHaveBeenCalledTimes(2)
+    expect(broadcastStates()).not.toContain('available')
+    expect(mod.updateStatus().state).toBe('idle')
+
+    const manual = await mod.checkForUpdates(true)
+    expect(manual.state).toBe('not-available')
+    expect(manual.message).toContain('已忽略版本 1.2.3')
+  })
+
+  it('取消忽略后清空记录并可重新发现该版本', async () => {
+    h.settings.ignoredUpdateVersion = '1.2.3'
+    const next = mod.clearIgnoredUpdate()
+    expect(h.saveSettings).toHaveBeenCalledWith({ ignoredUpdateVersion: '' })
+    expect(next.ignoredUpdateVersion).toBe('')
+
+    h.autoUpdater.checkForUpdates.mockImplementation(async () => {
+      emit('update-available', { version: '1.2.3' })
+    })
+    const s = await mod.checkForUpdates(true)
+    expect(s).toMatchObject({ state: 'available', version: '1.2.3' })
+  })
+
+  it('没有发现新版本时忽略操作不写设置', () => {
+    const s = mod.ignoreUpdate()
+    expect(h.saveSettings).not.toHaveBeenCalled()
+    expect(s.state).toBe('idle')
+  })
+})
+
+describe('上次检查时间', () => {
+  it('静默检查完成后记录并广播 lastCheckedAt', async () => {
+    h.autoUpdater.checkForUpdates.mockImplementation(async () => {
+      emit('update-not-available')
+    })
+    await mod.autoCheckForUpdates()
+    expect(mod.updateStatus().lastCheckedAt).toBe(Date.now())
+    const last = h.broadcast.mock.calls.at(-1)?.[1] as { lastCheckedAt: number }
+    expect(last.lastCheckedAt).toBe(Date.now())
+  })
+})
+
+describe('下载完成通知', () => {
+  async function prepareDownload(): Promise<void> {
+    h.autoUpdater.checkForUpdates.mockImplementation(async () => {
+      emit('update-available', { version: '2.0.0' })
+    })
+    await mod.checkForUpdates(true)
+    h.autoUpdater.downloadUpdate.mockImplementation(async () => {
+      emit('update-downloaded', { version: '2.0.0' })
+      return []
+    })
+    await mod.downloadUpdate()
+  }
+
+  it('窗口收在托盘时下载完成发通知，点击通知直接重启安装', async () => {
+    h.winState.visible = false
+    await prepareDownload()
+    expect(h.notifications).toHaveLength(1)
+    expect(h.notifications[0].title).toBe('典记')
+    expect(h.notifications[0].body).toContain('新版本 v2.0.0 已就绪')
+    expect(h.notifications[0].shown).toBe(true)
+
+    h.notifications[0].handlers.click?.()
+    expect(h.autoUpdater.quitAndInstall).toHaveBeenCalledWith(false, true)
+  })
+
+  it('窗口可见时不发通知', async () => {
+    h.winState.visible = true
+    await prepareDownload()
+    expect(h.notifications).toHaveLength(0)
   })
 })

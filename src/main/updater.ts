@@ -1,14 +1,23 @@
-import { app } from 'electron'
+import { Notification, app } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import type { UpdateStatus } from '../shared/types'
-import { loadSettings } from './settings'
+import type { Settings, UpdateStatus } from '../shared/types'
+import { loadSettings, saveSettings } from './settings'
 import { broadcast, EV } from './events'
 import { getMainWindow } from './windows'
 
 /** 切到前台时的静默自动检查最短间隔：30 分钟 */
 export const AUTO_CHECK_INTERVAL = 30 * 60 * 1000
+const RELEASE_PAGE_BASE = 'https://github.com/Mi-liu/dianji-desktop/releases/tag/v'
 
-let status: UpdateStatus = { state: 'idle', message: '', version: '', percent: 0 }
+let status: UpdateStatus = {
+  state: 'idle',
+  message: '',
+  version: '',
+  percent: 0,
+  notes: '',
+  releaseUrl: '',
+  lastCheckedAt: 0,
+}
 let wired = false
 /** 最近一次检查更新的时间（手动或自动都算），用于 30 分钟节流 */
 let lastCheckAt = 0
@@ -35,9 +44,75 @@ function errorMessage(e: unknown): string {
   return String((e as Error)?.message || e)
 }
 
+function stripVersion(version: string): string {
+  return String(version || '')
+    .trim()
+    .replace(/^v/i, '')
+}
+
+function releaseUrlFor(version: string): string {
+  return version ? `${RELEASE_PAGE_BASE}${stripVersion(version)}` : ''
+}
+
+function isIgnored(version: string): boolean {
+  const ignored = String(loadSettings().ignoredUpdateVersion || '').trim()
+  return !!ignored && stripVersion(ignored) === stripVersion(version)
+}
+
+function decodeEntities(text: string): string {
+  const fromCode = (code: number): string => {
+    try {
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
+    } catch {
+      return ''
+    }
+  }
+  return text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => fromCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec: string) => fromCode(Number(dec)))
+    .replace(/&amp;/gi, '&')
+}
+
+/**
+ * 把 electron-updater 从 GitHub Releases 拿到的 HTML 更新说明转成纯文本：
+ * 列表项转成「• 」，标题/段落保留换行，去掉全部标签与多余空行。
+ */
+export function notesToText(input: unknown): string {
+  let raw = ''
+  if (typeof input === 'string') raw = input
+  else if (Array.isArray(input)) {
+    raw = input
+      .map((item) =>
+        item && typeof item === 'object' && typeof (item as { note?: unknown }).note === 'string' ? (item as { note: string }).note : '',
+      )
+      .filter(Boolean)
+      .join('\n')
+  }
+  if (!raw.trim()) return ''
+  const text = decodeEntities(
+    raw
+      .replace(/<\s*br\s*\/?>/gi, '\n')
+      .replace(/<\s*li[^>]*>/gi, '\n• ')
+      .replace(/<\s*\/\s*(p|div|li|h[1-6]|ul|ol|pre|blockquote)\s*>/gi, '\n')
+      .replace(/<[^>]+>/g, ''),
+  )
+  const lines = text.split(/\r?\n/).map((line) => line.replace(/[ \t]+/g, ' ').trim())
+  const out: string[] = []
+  for (const line of lines) {
+    if (!line && (!out.length || !out[out.length - 1])) continue
+    out.push(line)
+  }
+  return out.join('\n').trim().slice(0, 4000)
+}
+
 /**
  * 统一处理检查/下载失败：
- * - 静默检查失败只写日志（initLogger 会落到 dianji.log），不打扰界面；
+ * - 静默检查失败只写日志（initLogger 会落到 dianji.log），不改界面状态，只顺带刷新上次检查时间；
  * - 手动检查或下载失败才把错误展示到界面。
  */
 function handleError(e: unknown): UpdateStatus {
@@ -45,6 +120,8 @@ function handleError(e: unknown): UpdateStatus {
   const silent = !!activeCheck?.silent && !downloading
   if (silent) {
     console.warn('[dianji] 静默检查更新失败：', msg)
+    status = { ...status, lastCheckedAt: lastCheckAt || Date.now() }
+    broadcast(EV.updateStatus, status)
     return status
   }
   downloading = false
@@ -56,6 +133,21 @@ function handleError(e: unknown): UpdateStatus {
       ? '还没有配置更新源（electron-builder 的 publish 字段），打包时补上 GitHub Releases 或静态服务器地址即可'
       : msg.slice(0, 300),
   })
+}
+
+/** 下载完成时如果主窗口收在托盘/最小化，发系统通知提醒；点击通知直接重启安装 */
+function notifyReady(version: string): void {
+  const win = getMainWindow()
+  const visible = !!win && win.isVisible() && !win.isMinimized()
+  if (visible) return
+  if (!Notification.isSupported()) return
+  try {
+    const n = new Notification({ title: '典记', body: `新版本 v${version} 已就绪，点击重启更新` })
+    n.on('click', () => installUpdate())
+    n.show()
+  } catch (e) {
+    console.warn('[dianji] 发送更新就绪通知失败', e)
+  }
 }
 
 function wire(): void {
@@ -72,17 +164,37 @@ function wire(): void {
     if (activeCheck?.silent) return
     set({ state: 'checking', message: '正在检查更新…' })
   })
-  autoUpdater.on('update-available', (info) =>
+  autoUpdater.on('update-available', (info) => {
+    const version = String(info.version || '')
+    if (isIgnored(version)) {
+      if (activeCheck?.silent) {
+        // 已忽略版本的自动检查：完全不提示，只刷新上次检查时间
+        status = { ...status, lastCheckedAt: lastCheckAt || Date.now() }
+        broadcast(EV.updateStatus, status)
+      } else {
+        // 手动检查碰到已忽略版本：告诉用户已忽略，可在设置中取消忽略，不引导下载
+        set({
+          state: 'not-available',
+          version: '',
+          percent: 0,
+          notes: '',
+          releaseUrl: '',
+          message: `已忽略版本 ${version}，可在设置中取消忽略`,
+        })
+      }
+      return
+    }
     set({
       state: 'available',
-      version: info.version,
+      version,
       percent: 0,
-      message: `发现新版本 ${info.version}`,
-    }),
-  )
+      notes: notesToText(info.releaseNotes),
+      releaseUrl: releaseUrlFor(version),
+      message: `发现新版本 ${version}`,
+    })
+  })
   autoUpdater.on('update-not-available', () => {
-    if (status.state === 'not-available' && !status.version) return
-    set({ state: 'not-available', version: '', percent: 0, message: '已经是最新版本' })
+    set({ state: 'not-available', version: '', percent: 0, notes: '', releaseUrl: '', message: '已经是最新版本' })
   })
   autoUpdater.on('download-progress', (p) => {
     const percent = Math.round(p.percent)
@@ -90,7 +202,9 @@ function wire(): void {
   })
   autoUpdater.on('update-downloaded', (info) => {
     downloading = false
-    set({ state: 'downloaded', version: info.version, percent: 100, message: `新版本 ${info.version} 已下载，重启后安装` })
+    const version = String(info.version || status.version || '')
+    set({ state: 'downloaded', version, percent: 100, message: `新版本 ${version} 已下载，重启后安装` })
+    notifyReady(version)
   })
   autoUpdater.on('error', (e) => {
     handleError(e)
@@ -113,7 +227,15 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
     // 静默检查进行中用户又手动点了一次：升级为可见检查，共用同一次请求
     if (manual && activeCheck.silent) {
       activeCheck.silent = false
-      set({ state: 'checking', message: '正在检查更新…' })
+      set({
+        state: 'checking',
+        version: '',
+        percent: 0,
+        notes: '',
+        releaseUrl: '',
+        lastCheckedAt: lastCheckAt || Date.now(),
+        message: '正在检查更新…',
+      })
     }
     return activeCheck.promise
   }
@@ -124,7 +246,19 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   const active: { silent: boolean; promise: Promise<UpdateStatus> } = { silent: !manual, promise: Promise.resolve(status) }
   activeCheck = active
   active.promise = (async (): Promise<UpdateStatus> => {
-    if (!active.silent) set({ state: 'checking', version: '', percent: 0, message: '正在检查更新…' })
+    if (active.silent) {
+      status = { ...status, lastCheckedAt: lastCheckAt }
+    } else {
+      set({
+        state: 'checking',
+        version: '',
+        percent: 0,
+        notes: '',
+        releaseUrl: '',
+        lastCheckedAt: lastCheckAt,
+        message: '正在检查更新…',
+      })
+    }
     try {
       await autoUpdater.checkForUpdates()
     } catch (e) {
@@ -169,6 +303,25 @@ export async function downloadUpdate(): Promise<UpdateStatus> {
     downloading = false
   }
   return status
+}
+
+/** 忽略当前发现的新版本：记录版本号并回到空闲状态，之后自动检查不再提示该版本 */
+export function ignoreUpdate(): UpdateStatus {
+  const version = status.version
+  if (!version) return status
+  const next = saveSettings({ ignoredUpdateVersion: version })
+  broadcast(EV.settingsChanged, next)
+  return set({ state: 'idle', version: '', percent: 0, notes: '', releaseUrl: '', message: '' })
+}
+
+/** 取消忽略已跳过的版本，返回最新设置 */
+export function clearIgnoredUpdate(): Settings {
+  const next = saveSettings({ ignoredUpdateVersion: '' })
+  broadcast(EV.settingsChanged, next)
+  if (status.state === 'not-available' && status.message.includes('已忽略')) {
+    set({ state: 'idle', version: '', percent: 0, notes: '', releaseUrl: '', message: '' })
+  }
+  return next
 }
 
 export function installUpdate(): void {

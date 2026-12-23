@@ -111,6 +111,7 @@ const DEFAULTS: Settings = {
   mcpPort: 3777,
   mcpKey: '',
   autoUpdate: true,
+  ignoredUpdateVersion: '',
   autoBackup: true,
   autoBackupKeep: 7,
   windowBounds: null,
@@ -251,6 +252,7 @@ export function loadSettings(): Settings {
   merged.trashRetentionDays = normalizeTrashRetentionDays(merged.trashRetentionDays)
   merged.autoBackup = merged.autoBackup !== false
   merged.autoBackupKeep = normalizeAutoBackupKeep(merged.autoBackupKeep)
+  merged.ignoredUpdateVersion = typeof merged.ignoredUpdateVersion === 'string' ? merged.ignoredUpdateVersion.trim() : ''
   cache = merged
   return merged
 }
@@ -269,6 +271,7 @@ export function saveSettings(patch: Partial<Settings>): Settings {
   next.trashRetentionDays = normalizeTrashRetentionDays(next.trashRetentionDays)
   next.autoBackup = next.autoBackup !== false
   next.autoBackupKeep = normalizeAutoBackupKeep(next.autoBackupKeep)
+  next.ignoredUpdateVersion = typeof next.ignoredUpdateVersion === 'string' ? next.ignoredUpdateVersion.trim() : ''
   cache = next
   try {
     fs.mkdirSync(dataDir(), { recursive: true })
