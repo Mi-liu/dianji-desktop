@@ -56,6 +56,11 @@
   white-space: nowrap;
 }
 
+.mf-update.is-available .mf-text {
+  color: var(--accent);
+  font-weight: 500;
+}
+
 .mf-update.is-downloaded .mf-text {
   color: var(--ok-text);
   font-weight: 500;

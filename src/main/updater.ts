@@ -3,9 +3,18 @@ import { autoUpdater } from 'electron-updater'
 import type { UpdateStatus } from '../shared/types'
 import { loadSettings } from './settings'
 import { broadcast, EV } from './events'
+import { getMainWindow } from './windows'
+
+/** 切到前台时的静默自动检查最短间隔：30 分钟 */
+export const AUTO_CHECK_INTERVAL = 30 * 60 * 1000
 
 let status: UpdateStatus = { state: 'idle', message: '', version: '', percent: 0 }
 let wired = false
+/** 最近一次检查更新的时间（手动或自动都算），用于 30 分钟节流 */
+let lastCheckAt = 0
+/** 正在进行的检查；silent 为 true 表示自动触发的静默检查 */
+let activeCheck: { silent: boolean; promise: Promise<UpdateStatus> } | null = null
+let downloading = false
 
 export function updateStatus(): UpdateStatus {
   return status
@@ -17,46 +26,147 @@ function set(next: Partial<UpdateStatus>): UpdateStatus {
   return status
 }
 
-function wire(): void {
-  if (wired) return
-  wired = true
-  autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
+function isNotConfigured(msg: string): boolean {
+  // 没配发布源（publish）时 electron-updater 会报找不到 app-update.yml，这属于「还没配置」
+  return /app-update\.yml|ENOENT|Cannot find/i.test(msg)
+}
 
-  autoUpdater.on('checking-for-update', () => set({ state: 'checking', message: '正在检查更新…' }))
-  autoUpdater.on('update-available', (info) => set({ state: 'available', version: info.version, message: `发现新版本 ${info.version}，正在后台下载` }))
-  autoUpdater.on('update-not-available', () => set({ state: 'not-available', message: '已经是最新版本' }))
-  autoUpdater.on('download-progress', (p) => set({ state: 'downloading', percent: Math.round(p.percent), message: `下载中 ${Math.round(p.percent)}%` }))
-  autoUpdater.on('update-downloaded', (info) => set({ state: 'downloaded', version: info.version, message: `新版本 ${info.version} 已下载，重启后安装` }))
-  autoUpdater.on('error', (e) => {
-    const msg = String((e as Error)?.message || e)
-    // 没配发布源（publish）时 electron-updater 会报找不到 app-update.yml，这属于「还没配置」
-    const notConfigured = /app-update\.yml|ENOENT|Cannot find/i.test(msg)
-    set({
-      state: notConfigured ? 'not-configured' : 'error',
-      message: notConfigured ? '还没有配置更新源（electron-builder 的 publish 字段），打包时补上 GitHub Releases 或静态服务器地址即可' : msg.slice(0, 300),
-    })
+function errorMessage(e: unknown): string {
+  return String((e as Error)?.message || e)
+}
+
+/**
+ * 统一处理检查/下载失败：
+ * - 静默检查失败只写日志（initLogger 会落到 dianji.log），不打扰界面；
+ * - 手动检查或下载失败才把错误展示到界面。
+ */
+function handleError(e: unknown): UpdateStatus {
+  const msg = errorMessage(e)
+  const silent = !!activeCheck?.silent && !downloading
+  if (silent) {
+    console.warn('[dianji] 静默检查更新失败：', msg)
+    return status
+  }
+  downloading = false
+  if (status.state === 'error' && status.message === msg.slice(0, 300)) return status
+  const notConfigured = isNotConfigured(msg)
+  return set({
+    state: notConfigured ? 'not-configured' : 'error',
+    message: notConfigured
+      ? '还没有配置更新源（electron-builder 的 publish 字段），打包时补上 GitHub Releases 或静态服务器地址即可'
+      : msg.slice(0, 300),
   })
 }
 
+function wire(): void {
+  if (wired) return
+  wired = true
+  // 关键：检查更新只负责「发现」，下载必须由用户显式触发（点「下载更新」）
+  autoUpdater.autoDownload = false
+  autoUpdater.autoInstallOnAppQuit = true
+  // electron-updater 的内部日志也走 console，由 initLogger 一并落到日志文件，方便诊断导出排查
+  autoUpdater.logger = console
+
+  autoUpdater.on('checking-for-update', () => {
+    // 静默检查不展示「正在检查更新…」
+    if (activeCheck?.silent) return
+    set({ state: 'checking', message: '正在检查更新…' })
+  })
+  autoUpdater.on('update-available', (info) =>
+    set({
+      state: 'available',
+      version: info.version,
+      percent: 0,
+      message: `发现新版本 ${info.version}`,
+    }),
+  )
+  autoUpdater.on('update-not-available', () => {
+    if (status.state === 'not-available' && !status.version) return
+    set({ state: 'not-available', version: '', percent: 0, message: '已经是最新版本' })
+  })
+  autoUpdater.on('download-progress', (p) => {
+    const percent = Math.round(p.percent)
+    set({ state: 'downloading', percent, message: `正在下载 ${percent}%` })
+  })
+  autoUpdater.on('update-downloaded', (info) => {
+    downloading = false
+    set({ state: 'downloaded', version: info.version, percent: 100, message: `新版本 ${info.version} 已下载，重启后安装` })
+  })
+  autoUpdater.on('error', (e) => {
+    handleError(e)
+  })
+}
+
+/**
+ * 检查更新。
+ * - manual=true：用户主动点击「检查更新」，展示检查中与失败原因，但发现新版本后不会自动下载；
+ * - manual=false：静默检查（切到前台/获得焦点时触发），不展示检查中状态，失败只写日志。
+ */
 export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   if (!app.isPackaged) {
     return set({ state: 'not-configured', message: '开发环境不检查更新，打包安装后才生效' })
   }
-  if (!loadSettings().autoUpdate && !manual) {
-    return set({ state: 'idle', message: '自动更新已关闭（设置 → 桌面集成）' })
+  if (!manual && !loadSettings().autoUpdate) return status
+  // 新版本已经下载好、等待重启安装，不必再检查
+  if (status.state === 'downloaded') return status
+  if (activeCheck) {
+    // 静默检查进行中用户又手动点了一次：升级为可见检查，共用同一次请求
+    if (manual && activeCheck.silent) {
+      activeCheck.silent = false
+      set({ state: 'checking', message: '正在检查更新…' })
+    }
+    return activeCheck.promise
   }
+  if (downloading) return status
+
   wire()
+  lastCheckAt = Date.now()
+  const active: { silent: boolean; promise: Promise<UpdateStatus> } = { silent: !manual, promise: Promise.resolve(status) }
+  activeCheck = active
+  active.promise = (async (): Promise<UpdateStatus> => {
+    if (!active.silent) set({ state: 'checking', version: '', percent: 0, message: '正在检查更新…' })
+    try {
+      await autoUpdater.checkForUpdates()
+    } catch (e) {
+      handleError(e)
+    } finally {
+      if (activeCheck === active) activeCheck = null
+    }
+    return status
+  })()
+  return active.promise
+}
+
+/**
+ * 自动检查入口：应用切到前台/主窗口获得焦点时调用。
+ * 静默执行；30 分钟内最多真正请求一次；下载中/已下载好待重启时不打扰。
+ */
+export function autoCheckForUpdates(): Promise<UpdateStatus> | null {
+  if (!app.isPackaged) return null
+  if (!loadSettings().autoUpdate) return null
+  if (activeCheck || downloading) return null
+  if (status.state === 'downloaded') return null
+  if (lastCheckAt && Date.now() - lastCheckAt < AUTO_CHECK_INTERVAL) return null
+  return checkForUpdates(false)
+}
+
+/** 用户点击「下载更新」后调用；下载进度与完成通过 updateStatus 事件推送 */
+export async function downloadUpdate(): Promise<UpdateStatus> {
+  if (!app.isPackaged) {
+    return set({ state: 'not-configured', message: '开发环境不下载更新，打包安装后才生效' })
+  }
+  if (downloading || status.state === 'downloaded') return status
+  // 只有已经检查到新版本（或上次下载失败、版本号还在）才允许下载
+  if (!status.version) return status
+  wire()
+  downloading = true
+  set({ state: 'downloading', percent: 0, message: '准备下载…' })
   try {
-    set({ state: 'checking', message: '正在检查更新…' })
-    await autoUpdater.checkForUpdates()
+    await autoUpdater.downloadUpdate()
   } catch (e) {
-    const msg = String((e as Error)?.message || e)
-    const notConfigured = /app-update\.yml|ENOENT|Cannot find/i.test(msg)
-    set({
-      state: notConfigured ? 'not-configured' : 'error',
-      message: notConfigured ? '还没有配置更新源（electron-builder 的 publish 字段）' : msg.slice(0, 300),
-    })
+    handleError(e)
+  } finally {
+    downloading = false
   }
   return status
 }
@@ -70,10 +180,18 @@ export function installUpdate(): void {
   }
 }
 
-/** 启动后延迟检查一次，不阻塞窗口 */
+/**
+ * 启动时注册自动检查：
+ * - 主窗口获得焦点（应用切到前台、托盘/快捷键唤出窗口）时静默检查，30 分钟节流；
+ * - 12 秒后兜底检查一次，覆盖启动后窗口未获得焦点的情况（例如开机自启后直接收进托盘）。
+ */
 export function initUpdater(): void {
-  if (!loadSettings().autoUpdate) return
+  if (!app.isPackaged) return
+  app.on('browser-window-focus', (_e, win) => {
+    if (win !== getMainWindow()) return
+    void autoCheckForUpdates()
+  })
   setTimeout(() => {
-    void checkForUpdates(false)
+    void autoCheckForUpdates()
   }, 12000)
 }

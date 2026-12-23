@@ -247,6 +247,10 @@ export const useSettingsStore = defineStore('settings', () => {
     update.value = await api.update.check()
   }
 
+  async function downloadUpdate(): Promise<void> {
+    update.value = await api.update.download()
+  }
+
   return {
     data,
     presets,
@@ -274,5 +278,6 @@ export const useSettingsStore = defineStore('settings', () => {
     reset,
     restartMcp,
     checkUpdate,
+    downloadUpdate,
   }
 })

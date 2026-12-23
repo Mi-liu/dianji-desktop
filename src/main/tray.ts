@@ -2,7 +2,7 @@ import { Menu, Tray, app, nativeImage } from 'electron'
 import icon from '../../resources/icon.png?asset'
 import { aiStatus } from './notes'
 import { loadSettings } from './settings'
-import { showMainWindow, toggleQuickWindow } from './windows'
+import { getMainWindow, showMainWindow, toggleQuickWindow } from './windows'
 import { checkForUpdates } from './updater'
 import { mcpStatus } from './mcp'
 
@@ -31,7 +31,20 @@ function buildMenu(): Menu {
       label: mcp.running ? `MCP 服务已开启 · 127.0.0.1:${mcp.port}` : 'MCP 服务未运行',
       enabled: false,
     },
-    { label: '检查更新', click: () => void checkForUpdates(true) },
+    {
+      label: '检查更新',
+      click: () => {
+        void checkForUpdates(true).then((s) => {
+          // 窗口收在托盘里时，手动检查完把窗口唤出来展示结果（发现新版本 / 失败才有必要打扰）
+          const win = getMainWindow()
+          const visible = !!win && win.isVisible() && !win.isMinimized()
+          if (visible) return
+          if (s.state === 'available' || s.state === 'downloaded' || s.state === 'error' || s.state === 'not-configured') {
+            showMainWindow('settings')
+          }
+        })
+      },
+    },
     { type: 'separator' },
     {
       label: '退出',
