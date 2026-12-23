@@ -16,7 +16,7 @@ vi.mock('electron', () => ({
   dialog: { showSaveDialog: vi.fn(), showOpenDialog: vi.fn() },
 }))
 
-import { restoreBackupFrom, writeBackupTo } from '../src/main/backup'
+import { autoBackupStatus, exportJsonTo, importJsonFrom, restoreBackupFrom, runAutoBackup, writeBackupTo } from '../src/main/backup'
 import { allNotes, putNote, reloadNotes, trashedNotes } from '../src/main/store'
 import { loadSettings, resetSettings, saveSettings } from '../src/main/settings'
 
@@ -141,5 +141,102 @@ describe('restoreBackupFrom', () => {
     const r = restoreBackupFrom(broken)
     expect(r.ok).toBe(false)
     expect(allNotes().map((n) => n.id)).toEqual(['note/1'])
+  })
+})
+
+describe('自动备份', () => {
+  it('生成到 backups 目录，按保留份数清理旧备份', () => {
+    putNote(makeNote('note/1'))
+    saveSettings({ autoBackupKeep: 3 })
+    const dir = path.join(tmpDir, 'backups')
+    fs.mkdirSync(dir, { recursive: true })
+    // 预置 3 份更早的自动备份：保留 3 份时，新备份写入后最早的一份应被清掉
+    for (const name of ['auto-20250101-000001.zip', 'auto-20250101-000002.zip', 'auto-20250101-000003.zip']) {
+      fs.writeFileSync(path.join(dir, name), 'old')
+    }
+    // 手动放入的 pre-restore 安全备份不参与自动备份数量统计与清理
+    fs.writeFileSync(path.join(dir, 'pre-restore-20250101-000000.zip'), 'keep')
+
+    const r = runAutoBackup(true)
+    expect(r.ok).toBe(true)
+    expect(r.path && path.dirname(r.path)).toBe(dir)
+
+    const autoFiles = fs.readdirSync(dir).filter((f) => /^auto-/.test(f))
+    expect(autoFiles).toHaveLength(3)
+    expect(autoFiles).not.toContain('auto-20250101-000001.zip')
+    expect(autoFiles).toContain('auto-20250101-000003.zip')
+    expect(fs.existsSync(path.join(dir, 'pre-restore-20250101-000000.zip'))).toBe(true)
+
+    const st = autoBackupStatus()
+    expect(st.enabled).toBe(true)
+    expect(st.keep).toBe(3)
+    expect(st.count).toBe(3)
+    expect(st.latestAt).toBeGreaterThan(0)
+    expect(st.latestPath).toContain('auto-')
+  })
+
+  it('关闭自动备份后非强制调用不备份，强制调用仍可手动备份', () => {
+    putNote(makeNote('note/1'))
+    saveSettings({ autoBackup: false })
+    const off = runAutoBackup()
+    expect(off.ok).toBe(false)
+    expect(autoBackupStatus().enabled).toBe(false)
+
+    const forced = runAutoBackup(true)
+    expect(forced.ok).toBe(true)
+    expect(autoBackupStatus().count).toBe(1)
+  })
+})
+
+describe('完整 JSON 导出 / 导入', () => {
+  it('导出包含笔记、回收站与脱敏设置，导入时合并追加且跳过已存在 id', () => {
+    putNote(makeNote('note/1', { title: '已有', text: '本地正文' }))
+    putNote(makeNote('note/2', { deletedAt: 5000 }))
+    saveSettings({ apiKey: 'sk-secret', asrApiKey: 'asr-secret', categories: ['工作', '生活'], mcpKey: 'nb_secret' })
+
+    const file = path.join(tmpDir, 'export', 'notes.json')
+    const exp = exportJsonTo(file)
+    expect(exp.ok).toBe(true)
+    expect(exp.noteCount).toBe(1)
+    expect(exp.trashCount).toBe(1)
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+    const json = JSON.parse(fs.readFileSync(file, 'utf8'))
+    expect(json.app).toBe('dianji-desktop')
+    expect(json.kind).toBe('notes-export')
+    expect(json.notes).toHaveLength(1)
+    expect(json.trash).toHaveLength(1)
+    expect(json.settings.apiKey).toBeUndefined()
+    expect(json.settings.asrApiKey).toBeUndefined()
+    expect(json.settings.mcpKey).toBeUndefined()
+
+    // 本地改掉 note/1 内容，再删除 note/2，模拟「另一台设备」
+    putNote(makeNote('note/1', { title: '本地标题', text: '改过的正文' }))
+    fs.rmSync(path.join(tmpDir, 'notes', '2.json'), { force: true })
+    reloadNotes()
+    expect(allNotes().map((n) => n.id)).toEqual(['note/1'])
+
+    const imp = importJsonFrom(file)
+    expect(imp.ok).toBe(true)
+    expect(imp.added).toBe(1) // 只追加回收站里的 note/2
+    expect(imp.skipped).toBe(1) // note/1 已存在，跳过不覆盖
+    expect(allNotes().map((n) => n.id)).toEqual(['note/1'])
+    expect(allNotes()[0].title).toBe('本地标题')
+    expect(trashedNotes().map((n) => n.id)).toEqual(['note/2'])
+  })
+
+  it('拒绝非法 JSON、非典记导出文件与未来格式', () => {
+    expect(importJsonFrom(path.join(tmpDir, 'none.json')).ok).toBe(false)
+
+    const bad = path.join(tmpDir, 'bad.json')
+    fs.writeFileSync(bad, '{oops', 'utf8')
+    expect(importJsonFrom(bad).ok).toBe(false)
+
+    const other = path.join(tmpDir, 'other.json')
+    fs.writeFileSync(other, JSON.stringify({ app: 'other', kind: 'notes-export', format: 1 }), 'utf8')
+    expect(importJsonFrom(other).ok).toBe(false)
+
+    const future = path.join(tmpDir, 'future.json')
+    fs.writeFileSync(future, JSON.stringify({ app: 'dianji-desktop', kind: 'notes-export', format: 99, notes: [] }), 'utf8')
+    expect(importJsonFrom(future).error).toContain('更新版本')
   })
 })

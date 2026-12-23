@@ -25,4 +25,5 @@ export const EV = {
   updateStatus: 'event:update-status',
   mcpStatus: 'event:mcp-status',
   toast: 'event:toast',
+  aiStream: 'event:ai-stream',
 } as const

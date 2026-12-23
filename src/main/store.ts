@@ -2,7 +2,7 @@ import { app } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import type { Note } from '../shared/types'
+import type { Note, NoteSummary } from '../shared/types'
 
 /**
  * 笔记存储：一条笔记一个 JSON 文件（userData/notes/<时间戳>-<随机>.json）
@@ -25,7 +25,11 @@ export function notesDir(): string {
 
 function fileNameOf(id: string): string {
   // id 形如 note/<ts>-<rand>，落盘时去掉前缀，避免出现目录分隔符
-  return String(id).replace(/^note\//, '').replace(/[^\w.-]/g, '') || crypto.randomUUID()
+  return (
+    String(id)
+      .replace(/^note\//, '')
+      .replace(/[^\w.-]/g, '') || crypto.randomUUID()
+  )
 }
 
 function ensureLoaded(): void {
@@ -91,9 +95,30 @@ export function allNotes(): Note[] {
 /** 回收站里的笔记，最近删除的在前 */
 export function trashedNotes(): Note[] {
   ensureLoaded()
-  return [...cache.values()]
-    .filter((n) => Boolean(n.deletedAt))
-    .sort((a, b) => (Number(b.deletedAt) || 0) - (Number(a.deletedAt) || 0))
+  return [...cache.values()].filter((n) => Boolean(n.deletedAt)).sort((a, b) => (Number(b.deletedAt) || 0) - (Number(a.deletedAt) || 0))
+}
+
+/** 列表 / 侧栏用的摘要：去掉正文全文，只带开头片段与「是否整理过」标记 */
+export function summarizeNote(note: Note): NoteSummary {
+  const { text, rawText, ...rest } = note
+  const flat = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return {
+    ...rest,
+    excerpt: flat.length > 140 ? flat.slice(0, 140) : flat,
+    hasRawText: Boolean(rawText),
+  }
+}
+
+/** 全部正常笔记的摘要（notes:all 用，避免把每条正文都序列化传给渲染层） */
+export function allNoteSummaries(): NoteSummary[] {
+  return allNotes().map(summarizeNote)
+}
+
+/** 回收站笔记的摘要（notes:trash 用） */
+export function trashedNoteSummaries(): NoteSummary[] {
+  return trashedNotes().map(summarizeNote)
 }
 
 /** 只取正常笔记；回收站里的笔记对普通读写（编辑、追加、检索）不可见 */

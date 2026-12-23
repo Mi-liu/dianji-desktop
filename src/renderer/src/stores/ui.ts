@@ -63,7 +63,11 @@ export const useUiStore = defineStore('ui', () => {
     persistOnboarding()
   }
 
-  const editing = computed(() => notes.all.find((n) => n.id === editingId.value) || null)
+  // 编辑弹窗需要正文全文：只有当前选中且全文已加载的笔记才能打开编辑
+  const editing = computed(() => {
+    const n = notes.selected
+    return n && n.id === editingId.value ? n : null
+  })
 
   function edit(id: string): void {
     editingId.value = id

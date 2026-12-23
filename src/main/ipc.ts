@@ -1,8 +1,8 @@
 import { Notification, app, clipboard, ipcMain, nativeTheme, shell, type BrowserWindow } from 'electron'
 import path from 'node:path'
-import type { AppInfo, BulkUpdate, NoteDraft, NotePatch, Settings } from '../shared/types'
+import type { AiStreamEvent, AppInfo, BulkUpdate, NoteDraft, NotePatch, Settings } from '../shared/types'
 import { dataDir, loadSettings, normalizeCategoryPath, resetSettings, saveSettings, settingsFile } from './settings'
-import { allNotes, getNote, reloadNotes } from './store'
+import { allNoteSummaries, allNotes, getNote, reloadNotes, summarizeNote, trashedNoteSummaries } from './store'
 import { categoryPaths, categoryTree, collectTags, stats, tagStats } from './catalog'
 import {
   aiStatus,
@@ -24,14 +24,21 @@ import {
   restoreNote,
   restoreNotes,
   startTrashCleanup,
-  trashList,
   updateNote,
 } from './notes'
-import { aiConfigured, aiSearch, applyProviderPreset, listModels, organizeText, testAi, PROVIDER_PRESETS } from './ai'
+import { aiConfigured, aiSearch, applyProviderPreset, listModels, organizeText, organizeTextStream, testAi, PROVIDER_PRESETS } from './ai'
 import { searchLocal } from './search'
 import { exportMarkdownInteractive } from './export'
 import { confirmImport, pickImport } from './import'
-import { backupInteractive, restoreBackupInteractive } from './backup'
+import {
+  autoBackupStatus,
+  backupInteractive,
+  exportJsonInteractive,
+  importJsonInteractive,
+  restoreBackupInteractive,
+  runAutoBackup,
+  startAutoBackup,
+} from './backup'
 import { exportDiagnosticsInteractive } from './diagnostics'
 import { deleteCategory, deleteTag, renameCategory, renameTag } from './taxonomy'
 import { asrReady, transcribe } from './asr'
@@ -136,9 +143,41 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     const organized = await organizeText(raw)
     return { text: organized, changed: organized !== raw }
   })
+  // 流式整理：按请求 id 管理取消；增量通过 EV.aiStream 事件推送
+  const aiStreams = new Map<string, AbortController>()
+  ipcMain.handle('ai:organize-stream', async (_e, input: { id?: string; text?: string }) => {
+    const id = String(input?.id || '')
+    const raw = String(input?.text ?? '').trim()
+    if (!id) throw new Error('缺少请求 id')
+    if (!raw) throw new Error('先写点什么再整理')
+    aiStreams.get(id)?.abort()
+    const controller = new AbortController()
+    aiStreams.set(id, controller)
+    try {
+      const organized = await organizeTextStream(raw, {
+        signal: controller.signal,
+        onDelta: (delta) => broadcast(EV.aiStream, { id, kind: 'delta', delta } satisfies AiStreamEvent),
+      })
+      return { text: organized, changed: organized !== raw }
+    } catch (e) {
+      if (controller.signal.aborted) throw new Error('已取消')
+      throw e
+    } finally {
+      if (aiStreams.get(id) === controller) aiStreams.delete(id)
+    }
+  })
+  ipcMain.handle('ai:organize-cancel', (_e, id: string) => {
+    const key = String(id || '')
+    const c = aiStreams.get(key)
+    if (c) {
+      c.abort()
+      aiStreams.delete(key)
+    }
+    return { ok: Boolean(c) }
+  })
 
   /* ---------------- 笔记 ---------------- */
-  ipcMain.handle('notes:all', () => allNotes())
+  ipcMain.handle('notes:all', () => allNoteSummaries())
   ipcMain.handle('notes:get', (_e, id: string) => getNote(String(id || '')))
   ipcMain.handle('notes:create', async (_e, draft: NoteDraft) => {
     const note = await createNote(draft || ({} as NoteDraft))
@@ -175,7 +214,7 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     refreshTray()
     return r
   })
-  ipcMain.handle('notes:trash', () => trashList())
+  ipcMain.handle('notes:trash', () => trashedNoteSummaries())
   ipcMain.handle('notes:restore', (_e, id: string) => {
     const r = restoreNote(String(id || ''))
     if (r.ok) refreshTray()
@@ -213,7 +252,7 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
   ipcMain.handle('taxonomy:rename-tag', (_e, oldTag: string, newTag: string) => renameTag(String(oldTag || ''), String(newTag || '')))
   ipcMain.handle('taxonomy:delete-tag', (_e, tag: string) => deleteTag(String(tag || '')))
   ipcMain.handle('taxonomy:rename-category', (_e, oldPath: string, newPath: string) =>
-    renameCategory(String(oldPath || ''), String(newPath || ''))
+    renameCategory(String(oldPath || ''), String(newPath || '')),
   )
   ipcMain.handle('taxonomy:delete-category', (_e, path: string) => deleteCategory(String(path || '')))
 
@@ -222,7 +261,7 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     ok: true,
     mode: 'local',
     query: String(query || ''),
-    notes: searchLocal(String(query || ''), Number(limit) || 20),
+    notes: searchLocal(String(query || ''), Number(limit) || 20).map((n) => summarizeNote(n)),
   }))
   let activeAiSearch: AbortController | null = null
   ipcMain.handle('search:ai', async (_e, query: string, limit?: number) => {
@@ -257,6 +296,21 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
 
   /* ---------------- 备份 / 恢复 ---------------- */
   ipcMain.handle('backup:create', () => backupInteractive(getWin()))
+  ipcMain.handle('backup:export-json', () => exportJsonInteractive(getWin()))
+  ipcMain.handle('backup:import-json', async () => {
+    const r = await importJsonInteractive(getWin())
+    if (r.ok && r.added) {
+      broadcast(EV.notesReloaded, { total: allNotes().length })
+      refreshTray()
+    }
+    return r
+  })
+  ipcMain.handle('backup:status', () => autoBackupStatus())
+  ipcMain.handle('backup:run-now', () => {
+    const r = runAutoBackup(true)
+    if (r.ok) console.log('[dianji] 手动备份完成', r.path)
+    return r
+  })
   ipcMain.handle('backup:restore', async () => {
     const prev = loadSettings()
     const r = await restoreBackupInteractive(getWin())
@@ -358,6 +412,7 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
 export function bootstrapServices(): void {
   const cfg = loadSettings()
   startTrashCleanup()
+  startAutoBackup()
   if (cfg.mcpEnabled) {
     void startMcp().then((s) => broadcast(EV.mcpStatus, s))
   }

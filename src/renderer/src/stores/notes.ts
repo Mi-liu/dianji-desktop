@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { ElMessage } from 'element-plus'
-import type { BulkUpdate, Note, NoteDraft, NotePatch, OrganizeBatchProgress } from '@shared/types'
+import type { BulkUpdate, Note, NoteDraft, NotePatch, NoteSummary, OrganizeBatchProgress } from '@shared/types'
 import { api } from '../api'
 import { buildTree, inCategory } from '../utils/tree'
 import { useSettingsStore } from './settings'
@@ -25,9 +25,11 @@ function loadSortBy(): SortBy {
 export const useNotesStore = defineStore('notes', () => {
   const settings = useSettingsStore()
 
-  const all = ref<Note[]>([])
-  /** 回收站里的笔记（主进程按删除时间倒序返回） */
-  const trash = ref<Note[]>([])
+  const all = ref<NoteSummary[]>([])
+  /** 回收站里的笔记（主进程按删除时间倒序返回；摘要形式，不含正文全文） */
+  const trash = ref<NoteSummary[]>([])
+  /** 已取到的笔记全文缓存（列表只拿摘要，选中某条时才按需取全文） */
+  const details = ref<Record<string, Note>>({})
   const loading = ref(false)
   const loadError = ref('')
   const view = ref<PaneView>('detail')
@@ -42,7 +44,7 @@ export const useNotesStore = defineStore('notes', () => {
   const searching = ref(false)
   const searchError = ref('')
   const searchReason = ref('')
-  const searchNotes = ref<Note[]>([])
+  const searchNotes = ref<NoteSummary[]>([])
   const searchProgress = ref<{ done: number; total: number } | null>(null)
   const organizeProgress = ref<OrganizeBatchProgress | null>(null)
   const organizing = computed(() => Boolean(organizeProgress.value?.running))
@@ -58,14 +60,14 @@ export const useNotesStore = defineStore('notes', () => {
     () => settings.data?.trashRetentionDays,
     (days) => {
       if (Number(days) === 0 && view.value === 'trash') view.value = 'detail'
-    }
+    },
   )
 
   /* ---------------- 派生数据 ---------------- */
 
   /** 置顶优先，其次按用户选择的排序方式（默认最新创建在前） */
   const sorted = computed(() => {
-    const cmp = (a: Note, b: Note): number => {
+    const cmp = (a: NoteSummary, b: NoteSummary): number => {
       const pin = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
       if (pin) return pin
       if (sortBy.value === 'updated') return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
@@ -95,7 +97,7 @@ export const useNotesStore = defineStore('notes', () => {
   const abnormalCount = computed(() => pending.value.length + failed.value.length)
   const trashCount = computed(() => trash.value.length)
 
-  const visible = computed<Note[]>(() => {
+  const visible = computed<NoteSummary[]>(() => {
     if (searchActive.value) return searchNotes.value
     let list = sorted.value
     if (category.value) list = list.filter((n) => inCategory(n, category.value as string))
@@ -103,7 +105,19 @@ export const useNotesStore = defineStore('notes', () => {
     return list
   })
 
-  const selected = computed<Note | null>(() => all.value.find((n) => n.id === selectedId.value) || null)
+  /**
+   * 当前选中的笔记（全文）。
+   * 全文按需通过 api.notes.get 拉取并缓存在 details 里；摘要的 updatedAt 变了（如外部修改）视为过期重新拉。
+   */
+  const selected = computed<Note | null>(() => {
+    const id = selectedId.value
+    if (!id) return null
+    const sum = all.value.find((n) => n.id === id)
+    if (!sum) return null
+    const full = details.value[id]
+    if (full && full.updatedAt === sum.updatedAt) return full
+    return null
+  })
 
   const scopeLabel = computed(() => {
     if (searchActive.value) return `搜索：${query.value}`
@@ -127,6 +141,8 @@ export const useNotesStore = defineStore('notes', () => {
       const [list, trashed] = await Promise.all([api.notes.all(), api.notes.trash()])
       all.value = list
       trash.value = trashed
+      // 摘要刷新后，当前选中项的全文若已过期则重新拉取
+      if (selectedId.value) ensureDetail(selectedId.value)
     } catch (e) {
       // 读取失败以前是静默吞掉的，界面表现为「0 条 + 分类空」，很像数据丢了
       loadError.value = String((e as Error)?.message || e)
@@ -145,13 +161,49 @@ export const useNotesStore = defineStore('notes', () => {
     }
   }
 
+  /** 按需拉取某条笔记的全文，写入缓存 */
+  async function loadDetail(id: string): Promise<void> {
+    if (!id) return
+    try {
+      const note = await api.notes.get(id)
+      if (note) details.value[note.id] = note
+    } catch (e) {
+      console.warn('[dianji] 读取笔记全文失败', e)
+    }
+  }
+
+  /** 选中的笔记全文不在缓存里或已过期时拉取 */
+  function ensureDetail(id: string): void {
+    const sum = all.value.find((n) => n.id === id)
+    if (!sum) return
+    const full = details.value[id]
+    if (full && full.updatedAt === sum.updatedAt) return
+    void loadDetail(id)
+  }
+
+  watch(selectedId, (id) => {
+    if (id) ensureDetail(id)
+  })
+
+  /** 完整笔记 → 列表摘要（去掉正文全文） */
+  function summaryOf(note: Note): NoteSummary {
+    const { text, rawText, ...rest } = note
+    const flat = String(text || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    return { ...rest, excerpt: flat.length > 140 ? flat.slice(0, 140) : flat, hasRawText: Boolean(rawText) }
+  }
+
   function upsert(note: Note): void {
+    // 主进程推送 / 增删改接口返回的都是完整笔记：全文进缓存，列表里放摘要
+    details.value[note.id] = note
+    const sum = summaryOf(note)
     const i = all.value.findIndex((n) => n.id === note.id)
-    if (i >= 0) all.value[i] = note
-    else all.value.push(note)
+    if (i >= 0) all.value[i] = sum
+    else all.value.push(sum)
     // 搜索结果里也同步这条（归类完成后分数/摘要会变）
     const si = searchNotes.value.findIndex((n) => n.id === note.id)
-    if (si >= 0) searchNotes.value[si] = { ...note, score: searchNotes.value[si].score }
+    if (si >= 0) searchNotes.value[si] = { ...sum, score: searchNotes.value[si].score }
   }
 
   function removeIds(ids: string[]): void {
@@ -159,6 +211,9 @@ export const useNotesStore = defineStore('notes', () => {
     all.value = all.value.filter((n) => !set.has(n.id))
     searchNotes.value = searchNotes.value.filter((n) => !set.has(n.id))
     checked.value = checked.value.filter((id) => !set.has(id))
+    for (const id of ids) {
+      if (details.value[id]) delete details.value[id]
+    }
     if (selectedId.value && set.has(selectedId.value)) {
       selectedId.value = null
       view.value = 'detail'
@@ -515,9 +570,7 @@ export const useNotesStore = defineStore('notes', () => {
     return visible.value.filter((n) => set.has(n.id)).map((n) => n.id)
   })
 
-  const allVisibleChecked = computed(
-    () => visible.value.length > 0 && checkedVisibleIds.value.length === visible.value.length
-  )
+  const allVisibleChecked = computed(() => visible.value.length > 0 && checkedVisibleIds.value.length === visible.value.length)
 
   const someVisibleChecked = computed(() => checkedVisibleIds.value.length > 0 && !allVisibleChecked.value)
 

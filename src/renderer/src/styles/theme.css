@@ -7,10 +7,13 @@
 
 /* 内置可变字重中文字体（Noto Sans SC，wght 100–900，SIL OFL 1.1）。
    系统「微软雅黑」只有 400 / 700 两档，500 / 600 会被浏览器近似到 400 / 700 造成粗细跳档；
-   统一用同一款可变字体渲染中英文，所有字重都是真实值，跨平台表现一致。 */
+   统一用同一款可变字体渲染中英文，所有字重都是真实值，跨平台表现一致。
+   为控制安装包体积，这里只打包常用字子集（GB2312 全部汉字 + ASCII + 常用标点符号，woff2 约 2MB，
+   原完整字体 17MB+）；子集之外的生僻字由下面的系统字体兜底显示。
+   重新生成子集：pyftsubset NotoSansSC-VF.ttf --text-file=<常用字表> --flavor=woff2 --layout-features='*' */
 @font-face {
   font-family: 'Noto Sans SC VF';
-  src: url('../assets/fonts/NotoSansSC-VF.ttf') format('truetype-variations');
+  src: url('../assets/fonts/NotoSansSC-VF.subset.woff2') format('woff2-variations');
   font-weight: 100 900;
   font-style: normal;
   font-display: block;

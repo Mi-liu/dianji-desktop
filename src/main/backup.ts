@@ -2,8 +2,8 @@ import { app, dialog, type BrowserWindow } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import AdmZip from 'adm-zip'
-import type { BackupResult, Note, RestoreResult, Settings } from '../shared/types'
-import { allNotes, notesDir, replaceAllNotes, trashedNotes } from './store'
+import type { AutoBackupStatus, BackupResult, JsonImportResult, Note, RestoreResult, Settings } from '../shared/types'
+import { allNotes, getNoteAny, notesDir, putNote, replaceAllNotes, trashedNotes } from './store'
 import { dataDir, loadSettings, saveSettings } from './settings'
 
 /**
@@ -39,6 +39,8 @@ const RESTORE_SETTING_KEYS: Array<keyof Settings> = [
   'mcpEnabled',
   'mcpPort',
   'autoUpdate',
+  'autoBackup',
+  'autoBackupKeep',
   'trashRetentionDays',
 ]
 
@@ -210,4 +212,203 @@ export async function restoreBackupInteractive(win?: BrowserWindow | null): Prom
   const picked = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
   if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true }
   return restoreBackupFrom(picked.filePaths[0])
+}
+
+/* ============================ 自动备份 ============================ */
+
+const AUTO_PREFIX = 'auto-'
+const AUTO_NAME_RE = /^auto-\d{8}-\d{6}\.zip$/
+const AUTO_BACKUP_CHECK_MS = 60 * 60 * 1000
+
+/** 自动备份目录：userData/backups/（与恢复前的安全备份同目录） */
+export function autoBackupDir(): string {
+  return path.join(dataDir(), 'backups')
+}
+
+function listAutoBackups(): Array<{ file: string; path: string; mtime: number }> {
+  const dir = autoBackupDir()
+  let files: string[] = []
+  try {
+    files = fs.readdirSync(dir).filter((f) => AUTO_NAME_RE.test(f))
+  } catch {
+    files = []
+  }
+  return files
+    .map((file) => {
+      const full = path.join(dir, file)
+      let mtime = 0
+      try {
+        mtime = fs.statSync(full).mtimeMs
+      } catch {
+        /* 文件刚被清理 */
+      }
+      return { file, path: full, mtime }
+    })
+    .sort((a, b) => b.file.localeCompare(a.file))
+}
+
+export function autoBackupStatus(): AutoBackupStatus {
+  const cfg = loadSettings()
+  const list = listAutoBackups()
+  return {
+    enabled: cfg.autoBackup !== false,
+    keep: cfg.autoBackupKeep,
+    dir: autoBackupDir(),
+    count: list.length,
+    latestAt: list[0]?.mtime || 0,
+    latestPath: list[0]?.path || '',
+  }
+}
+
+/** 在自动备份目录生成一份备份，并按设置保留最近 N 份（超出部分删除） */
+export function runAutoBackup(force = false): BackupResult {
+  const cfg = loadSettings()
+  if (!force && cfg.autoBackup === false) return { ok: false, error: '自动备份已关闭' }
+  const target = path.join(autoBackupDir(), `${AUTO_PREFIX}${stampFile()}.zip`)
+  const r = writeBackupTo(target)
+  if (!r.ok) return r
+  const keep = Math.max(1, Math.floor(Number(cfg.autoBackupKeep) || 7))
+  for (const item of listAutoBackups().slice(keep)) {
+    try {
+      fs.rmSync(item.path, { force: true })
+    } catch (e) {
+      console.warn('[dianji] 清理旧自动备份失败', item.path, e)
+    }
+  }
+  return r
+}
+
+let autoTimer: ReturnType<typeof setInterval> | null = null
+
+/**
+ * 启动自动备份：启动 15 秒后检查一次，之后每小时检查一次；
+ * 当天（按文件名日期）还没有自动备份就补一份。开关关闭时跳过。
+ */
+export function startAutoBackup(): void {
+  if (autoTimer) return
+  const tick = (): void => {
+    try {
+      const cfg = loadSettings()
+      if (cfg.autoBackup === false) return
+      const today = stampFile().slice(0, 8)
+      const latest = listAutoBackups()[0]
+      if (latest && latest.file.startsWith(`${AUTO_PREFIX}${today}-`)) return
+      const r = runAutoBackup(true)
+      if (r.ok) console.log('[dianji] 自动备份完成', r.path)
+      else console.warn('[dianji] 自动备份失败', r.error)
+    } catch (e) {
+      console.warn('[dianji] 自动备份异常', e)
+    }
+  }
+  const bootTimer = setTimeout(tick, 15000)
+  bootTimer.unref?.()
+  autoTimer = setInterval(tick, AUTO_BACKUP_CHECK_MS)
+  autoTimer.unref?.()
+}
+
+/* ============================ 完整 JSON 导出 / 导入 ============================ */
+
+const JSON_KIND = 'notes-export'
+const MAX_JSON_BYTES = 200 * 1024 * 1024
+
+/** 导出完整数据为单个 JSON 文件（笔记 + 回收站 + 脱敏设置），便于查看、编辑和迁移 */
+export function exportJsonTo(dest: string): BackupResult {
+  const target = String(dest || '').trim()
+  if (!target) return { ok: false, error: '导出路径为空' }
+  try {
+    const notes = allNotes()
+    const trash = trashedNotes()
+    const payload = {
+      app: 'dianji-desktop',
+      kind: JSON_KIND,
+      format: BACKUP_FORMAT,
+      version: app.getVersion(),
+      exportedAt: new Date().toISOString(),
+      noteCount: notes.length,
+      trashCount: trash.length,
+      notes,
+      trash,
+      settings: sanitizedSettings(),
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    const tmp = target + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8')
+    fs.renameSync(tmp, target)
+    const size = fs.statSync(target).size
+    return { ok: true, path: target, noteCount: notes.length, trashCount: trash.length, size }
+  } catch (e) {
+    return { ok: false, error: '导出失败：' + String((e as Error)?.message || e) }
+  }
+}
+
+/** 弹保存框并导出 JSON */
+export async function exportJsonInteractive(win?: BrowserWindow | null): Promise<BackupResult> {
+  const defaultPath = path.join(app.getPath('documents'), `dianji-notes-${stampFile()}.json`)
+  const opts = {
+    title: '导出典记笔记为 JSON',
+    defaultPath,
+    filters: [{ name: '典记笔记导出 (*.json)', extensions: ['json'] }],
+  }
+  const picked = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+  if (picked.canceled || !picked.filePath) return { ok: false, canceled: true }
+  let dest = picked.filePath
+  if (!/\.json$/i.test(dest)) dest += '.json'
+  return exportJsonTo(dest)
+}
+
+/**
+ * 从 JSON 文件合并导入：只追加库里没有的笔记 id，已存在的跳过（不覆盖现有数据）。
+ * 与 ZIP 恢复（整体替换）互补；JSON 里的设置不会生效，避免误改本机配置。
+ */
+export function importJsonFrom(file: string): JsonImportResult {
+  const src = String(file || '').trim()
+  try {
+    if (!src || !fs.existsSync(src)) return { ok: false, error: '文件不存在' }
+    if (fs.statSync(src).size > MAX_JSON_BYTES) return { ok: false, error: '文件过大（超过 200MB），已拒绝导入' }
+    let data: Record<string, unknown>
+    try {
+      data = JSON.parse(fs.readFileSync(src, 'utf8')) as Record<string, unknown>
+    } catch {
+      return { ok: false, error: '不是有效的 JSON 文件' }
+    }
+    if (!data || data.app !== 'dianji-desktop' || data.kind !== JSON_KIND) {
+      return { ok: false, error: '不是典记导出的笔记文件，请使用「导出 JSON」生成的文件' }
+    }
+    if (Number(data.format) > BACKUP_FORMAT) {
+      return { ok: false, error: '文件来自更新版本的典记，请先升级应用再导入' }
+    }
+    const notes = Array.isArray(data.notes) ? (data.notes as unknown[]) : []
+    const trash = Array.isArray(data.trash) ? (data.trash as unknown[]) : []
+    if (notes.length + trash.length > MAX_ENTRIES) return { ok: false, error: '文件里笔记数量过多，已拒绝导入' }
+    let added = 0
+    let skipped = 0
+    for (const raw of [...notes, ...trash]) {
+      const note = raw as Note
+      if (!note || typeof note.id !== 'string' || !note.id || typeof note.text !== 'string') {
+        skipped++
+        continue
+      }
+      if (getNoteAny(note.id)) {
+        skipped++
+        continue
+      }
+      putNote(note)
+      added++
+    }
+    return { ok: true, path: src, added, skipped }
+  } catch (e) {
+    return { ok: false, error: '导入失败：' + String((e as Error)?.message || e) }
+  }
+}
+
+/** 弹文件选择框并合并导入 JSON */
+export async function importJsonInteractive(win?: BrowserWindow | null): Promise<JsonImportResult> {
+  const opts = {
+    title: '选择典记导出的 JSON 文件',
+    properties: ['openFile' as const],
+    filters: [{ name: '典记笔记导出 (*.json)', extensions: ['json'] }],
+  }
+  const picked = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+  if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true }
+  return importJsonFrom(picked.filePaths[0])
 }

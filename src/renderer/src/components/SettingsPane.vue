@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { Settings } from '@shared/types'
+import type { AutoBackupStatus, Settings } from '@shared/types'
 import { useSettingsStore } from '../stores/settings'
 import { useNotesStore } from '../stores/notes'
 import { useUiStore } from '../stores/ui'
@@ -38,6 +38,8 @@ const form = reactive<Settings>({
   mcpPort: 3777,
   mcpKey: '',
   autoUpdate: true,
+  autoBackup: true,
+  autoBackupKeep: 7,
   windowBounds: null,
   trashRetentionDays: 30,
 })
@@ -180,6 +182,100 @@ async function openDataDir(): Promise<void> {
 const backingUp = ref(false)
 const restoring = ref(false)
 const exportingDiagnostics = ref(false)
+const jsonBusy = ref(false)
+const runningAuto = ref(false)
+const autoStatus = ref<AutoBackupStatus | null>(null)
+
+const autoKeepOptions = [3, 7, 14, 30]
+
+const autoStatusText = computed(() => {
+  const s = autoStatus.value
+  if (!s) return ''
+  if (!s.latestAt) return '还没有自动备份'
+  const t = new Date(s.latestAt).toLocaleString('zh-CN', { hour12: false })
+  return `最近自动备份：${t}（共 ${s.count} 份，保留最近 ${s.keep} 份）`
+})
+
+async function refreshAutoStatus(): Promise<void> {
+  try {
+    autoStatus.value = await api.backup.status()
+  } catch {
+    /* 状态读取失败不影响其它操作 */
+  }
+}
+
+onMounted(() => {
+  void refreshAutoStatus()
+})
+
+async function exportJson(): Promise<void> {
+  if (jsonBusy.value) return
+  jsonBusy.value = true
+  try {
+    const r = await api.backup.exportJson()
+    if (r.canceled) return
+    if (!r.ok) {
+      ElMessage.error(r.error || '导出失败')
+      return
+    }
+    const size = r.size ? `，约 ${(r.size / 1024 / 1024).toFixed(2)} MB` : ''
+    await ElMessageBox.alert(`已导出 ${r.noteCount ?? 0} 条笔记（回收站 ${r.trashCount ?? 0} 条）${size}到：\n${r.path}`, '导出完成', {
+      confirmButtonText: '好',
+    })
+  } catch (e) {
+    ElMessage.error(String((e as Error)?.message || e))
+  } finally {
+    jsonBusy.value = false
+  }
+}
+
+async function importJson(): Promise<void> {
+  if (jsonBusy.value) return
+  try {
+    await ElMessageBox.confirm(
+      '从 JSON 文件合并导入：只追加库里还没有的笔记（按笔记 id 判断），已存在的自动跳过，不会覆盖或删除现有笔记。继续？',
+      '导入 JSON',
+      { type: 'info', confirmButtonText: '选择文件', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  jsonBusy.value = true
+  try {
+    const r = await api.backup.importJson()
+    if (r.canceled) return
+    if (!r.ok) {
+      ElMessage.error(r.error || '导入失败')
+      return
+    }
+    await notes.load()
+    await ElMessageBox.alert(`已导入 ${r.added ?? 0} 条笔记${r.skipped ? `，跳过已存在或无效 ${r.skipped} 条` : ''}。`, '导入完成', {
+      confirmButtonText: '好',
+    })
+  } catch (e) {
+    ElMessage.error(String((e as Error)?.message || e))
+  } finally {
+    jsonBusy.value = false
+  }
+}
+
+async function backupAutoNow(): Promise<void> {
+  if (runningAuto.value) return
+  runningAuto.value = true
+  try {
+    const r = await api.backup.runNow()
+    if (!r.ok) {
+      ElMessage.error(r.error || '备份失败')
+      return
+    }
+    ElMessage.success('已备份到自动备份目录')
+    await refreshAutoStatus()
+  } catch (e) {
+    ElMessage.error(String((e as Error)?.message || e))
+  } finally {
+    runningAuto.value = false
+  }
+}
 
 async function exportDiagnostics(): Promise<void> {
   if (exportingDiagnostics.value) return
@@ -207,11 +303,9 @@ async function backupAll(): Promise<void> {
     if (r.canceled) return
     if (r.ok) {
       const size = r.size ? `，约 ${(r.size / 1024 / 1024).toFixed(2)} MB` : ''
-      await ElMessageBox.alert(
-        `已备份 ${r.noteCount ?? 0} 条笔记（回收站 ${r.trashCount ?? 0} 条）${size}到：\n${r.path}`,
-        '备份完成',
-        { confirmButtonText: '好' }
-      )
+      await ElMessageBox.alert(`已备份 ${r.noteCount ?? 0} 条笔记（回收站 ${r.trashCount ?? 0} 条）${size}到：\n${r.path}`, '备份完成', {
+        confirmButtonText: '好',
+      })
     } else {
       ElMessage.error(r.error || '备份失败')
     }
@@ -228,7 +322,7 @@ async function restoreBackup(): Promise<void> {
     await ElMessageBox.confirm(
       '恢复会用备份里的笔记整体替换当前笔记库，并恢复备份里的外观、分类等设置（API Key、MCP key 和窗口位置保留当前值）。\n\n恢复前会自动把当前数据另存一份安全备份，误操作也能找回。继续？',
       '从备份恢复',
-      { type: 'warning', confirmButtonText: '选择备份文件', cancelButtonText: '取消' }
+      { type: 'warning', confirmButtonText: '选择备份文件', cancelButtonText: '取消' },
     )
   } catch {
     return
@@ -249,7 +343,7 @@ async function restoreBackup(): Promise<void> {
     await ElMessageBox.alert(
       `已恢复 ${r.noteCount ?? 0} 条笔记（回收站 ${r.trashCount ?? 0} 条）${r.settingsRestored ? '，并恢复了设置' : ''}。\n\n恢复前的数据已自动备份到：\n${r.safetyBackup || ''}`,
       '恢复完成',
-      { confirmButtonText: '好' }
+      { confirmButtonText: '好' },
     )
   } catch (e) {
     ElMessage.error(String((e as Error)?.message || e))
@@ -290,7 +384,6 @@ async function checkUpdate(): Promise<void> {
         </div>
       </div>
       <div class="pane-wrap">
-
         <!-- 外观 -->
         <div class="settings-section">
           <div class="section-head">
@@ -401,7 +494,8 @@ async function checkUpdate(): Promise<void> {
             <div class="setting">
               <div class="pills-box">
                 <span v-for="c in form.categories" :key="c" class="tag-chip">
-                  {{ c }}<button type="button" class="chip-x" :aria-label="`移除分类 ${c}`" title="移除" @click="removeCategory(c)">
+                  {{ c
+                  }}<button type="button" class="chip-x" :aria-label="`移除分类 ${c}`" title="移除" @click="removeCategory(c)">
                     <Icon name="x" :size="12" />
                   </button>
                 </span>
@@ -506,14 +600,19 @@ async function checkUpdate(): Promise<void> {
               </div>
               <div class="row">
                 <span class="setting-inline-label">端口</span>
-                <el-input-number v-model="form.mcpPort" :min="1025" :max="65535" :step="1" size="small" controls-position="right" style="width: 130px" />
+                <el-input-number
+                  v-model="form.mcpPort"
+                  :min="1025"
+                  :max="65535"
+                  :step="1"
+                  size="small"
+                  controls-position="right"
+                  style="width: 130px"
+                />
                 <el-button size="small" @click="restartMcp">重启服务</el-button>
                 <el-button size="small" @click="copyMcp">复制配置 JSON</el-button>
               </div>
-              <div class="note">
-                监听 127.0.0.1:{{ form.mcpPort }}，只本机可访问；请求头需带
-                <code>x-mcp-key</code>。
-              </div>
+              <div class="note">监听 127.0.0.1:{{ form.mcpPort }}，只本机可访问；请求头需带 <code>x-mcp-key</code>。</div>
               <div class="row">
                 <span class="kv-inline-note">key：{{ form.mcpKey }}</span>
                 <el-button size="small" text @click="copyKey">复制</el-button>
@@ -582,6 +681,26 @@ async function checkUpdate(): Promise<void> {
                 </div>
               </div>
             </div>
+            <div class="setting-row">
+              <div class="setting-main">
+                <span class="setting-title">每日自动备份</span>
+                <span class="setting-desc">
+                  每天自动把全部笔记和脱敏设置打包一份到数据目录的 backups 文件夹，并只保留最近若干份；点「保存设置」后生效
+                </span>
+              </div>
+              <div class="setting-ctl auto-backup-ctl">
+                <el-switch v-model="form.autoBackup" aria-label="每日自动备份" />
+                <el-select
+                  v-model="form.autoBackupKeep"
+                  size="small"
+                  class="auto-backup-keep"
+                  :disabled="!form.autoBackup"
+                  aria-label="自动备份保留份数"
+                >
+                  <el-option v-for="k in autoKeepOptions" :key="k" :label="`保留 ${k} 份`" :value="k" />
+                </el-select>
+              </div>
+            </div>
             <div class="setting">
               <div class="row">
                 <el-button @click="openDataDir">打开数据目录</el-button>
@@ -598,11 +717,19 @@ async function checkUpdate(): Promise<void> {
               <div class="row">
                 <el-button :loading="backingUp" @click="backupAll">备份到 ZIP</el-button>
                 <el-button :loading="restoring" @click="restoreBackup">从备份恢复</el-button>
+                <el-button :loading="jsonBusy" @click="exportJson">导出 JSON</el-button>
+                <el-button :loading="jsonBusy" @click="importJson">导入 JSON</el-button>
+                <el-button :loading="runningAuto" @click="backupAutoNow">立即自动备份</el-button>
               </div>
               <div class="note">
                 备份包含全部笔记（含回收站）和外观、分类等设置，不会写入 API Key、MCP key 等本机密钥。
                 恢复时会整体替换当前笔记并保留本机密钥；恢复前会自动把当前数据另存到
-                <span class="kv-inline-note">{{ settings.info?.dataDir }}/backups</span>。
+                <span class="kv-inline-note">{{ settings.info?.dataDir }}/backups</span>。 「导出
+                JSON」生成单个可阅读、可编辑的完整数据文件；「导入 JSON」只合并追加库里没有的笔记，不会覆盖现有内容。
+                <template v-if="autoStatusText">
+                  <br />
+                  {{ autoStatusText }}
+                </template>
               </div>
             </div>
             <div class="setting">
@@ -610,8 +737,7 @@ async function checkUpdate(): Promise<void> {
                 <el-button :loading="exportingDiagnostics" @click="exportDiagnostics">导出诊断信息</el-button>
               </div>
               <div class="note">
-                生成一份文本文件：版本与系统信息、主进程最近日志、脱敏后的配置摘要（不含 API Key、MCP key
-                等任何密钥），反馈问题时附上即可。
+                生成一份文本文件：版本与系统信息、主进程最近日志、脱敏后的配置摘要（不含 API Key、MCP key 等任何密钥），反馈问题时附上即可。
               </div>
             </div>
             <div class="setting-meta">

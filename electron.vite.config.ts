@@ -27,12 +27,12 @@ function cssWriteRaceGuard(): Plugin {
             const mods = env.moduleGraph.getModulesByFile(file)
             if (!mods) return
             for (const mod of mods) void env.reloadModule(mod).catch(() => {})
-          }, 180)
+          }, 180),
         )
       }
       server.watcher.on('change', schedule)
       server.watcher.on('add', schedule)
-    }
+    },
   }
 }
 
@@ -41,44 +41,56 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
     resolve: {
       alias: {
-        '@shared': resolve('src/shared')
-      }
+        '@shared': resolve('src/shared'),
+      },
     },
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/main/index.ts') }
-      }
-    }
+        input: { index: resolve(__dirname, 'src/main/index.ts') },
+      },
+    },
   },
   preload: {
     plugins: [externalizeDepsPlugin()],
     resolve: {
       alias: {
-        '@shared': resolve('src/shared')
-      }
+        '@shared': resolve('src/shared'),
+      },
     },
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/preload/index.ts') }
-      }
-    }
+        input: { index: resolve(__dirname, 'src/preload/index.ts') },
+      },
+    },
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),
-        '@shared': resolve('src/shared')
-      }
+        '@shared': resolve('src/shared'),
+      },
     },
     plugins: [vue(), cssWriteRaceGuard()],
     build: {
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
-          quick: resolve(__dirname, 'src/renderer/quick.html')
-        }
-      }
-    }
-  }
+          quick: resolve(__dirname, 'src/renderer/quick.html'),
+        },
+        output: {
+          // 把体积最大的第三方库拆成独立 chunk：首屏并行加载、升级依赖时缓存不失效
+          manualChunks(id: string): string | undefined {
+            if (!id.includes('node_modules')) return undefined
+            if (/node_modules[\\/](element-plus|@element-plus|@floating-ui|@popperjs|@vueuse)[\\/]/.test(id)) return 'vendor-element'
+            if (/node_modules[\\/](md-editor-v3|katex|highlight\.js|@vavt|@codemirror|@lezer|codemirror)[\\/]/.test(id))
+              return 'vendor-markdown'
+            if (/node_modules[\\/](vue|@vue|pinia|vue-router|@vue[\\/]reactivity|@vue[\\/]runtime-core|@vue[\\/]shared)[\\/]/.test(id))
+              return 'vendor-vue'
+            return undefined
+          },
+        },
+      },
+    },
+  },
 })

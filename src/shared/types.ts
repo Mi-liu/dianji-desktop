@@ -49,6 +49,14 @@ export interface Note {
   deletedAt?: number
 }
 
+/** 列表 / 侧栏用的笔记摘要：不含正文全文，减少主进程到渲染层的传输量 */
+export type NoteSummary = Omit<Note, 'text' | 'rawText'> & {
+  /** 正文开头片段（列表卡片在 summary 为空时兜底显示） */
+  excerpt: string
+  /** 是否保留原始录入文本（被 AI 整理过的笔记） */
+  hasRawText: boolean
+}
+
 export interface NoteDraft {
   text: string
   title?: string
@@ -106,7 +114,7 @@ export interface SearchResult {
   ok: true
   mode: 'ai' | 'local'
   query: string
-  notes: Note[]
+  notes: NoteSummary[]
   reason?: string
   scanned?: number
   batches?: number
@@ -161,6 +169,10 @@ export interface Settings {
   mcpPort: number
   mcpKey: string
   autoUpdate: boolean
+  /** 每天自动备份一次到 userData/backups/（保留最近若干份） */
+  autoBackup: boolean
+  /** 自动备份保留份数（可选 3 / 7 / 14 / 30） */
+  autoBackupKeep: number
   windowBounds: WindowBounds | null
   /** 回收站保留天数：移入回收站的笔记超过这个天数后自动彻底删除（可选 5 / 15 / 30）；0 表示「永不保留」，删除时不进回收站、直接彻底删除 */
   trashRetentionDays: number
@@ -188,15 +200,7 @@ export interface McpStatus {
   calls: number
 }
 
-export type UpdateState =
-  | 'idle'
-  | 'checking'
-  | 'available'
-  | 'not-available'
-  | 'downloading'
-  | 'downloaded'
-  | 'error'
-  | 'not-configured'
+export type UpdateState = 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'not-configured'
 
 export interface UpdateStatus {
   state: UpdateState
@@ -362,5 +366,41 @@ export interface RestoreResult {
   settingsRestored?: boolean
   /** 恢复前自动生成的当前数据安全备份路径 */
   safetyBackup?: string
+  error?: string
+}
+
+/** JSON 导入结果：合并模式（已存在的笔记 id 跳过，不覆盖现有数据） */
+export interface JsonImportResult {
+  ok: boolean
+  canceled?: boolean
+  path?: string
+  added?: number
+  skipped?: number
+  error?: string
+}
+
+/** 自动备份状态（设置页展示用） */
+export interface AutoBackupStatus {
+  enabled: boolean
+  keep: number
+  dir: string
+  /** 目录里已有的自动备份份数 */
+  count: number
+  /** 最近一次自动备份时间戳（没有则为 0） */
+  latestAt: number
+  latestPath: string
+}
+
+/** AI 整理流式输出事件（主进程 → 渲染层） */
+export interface AiStreamEvent {
+  id: string
+  kind: 'delta' | 'done' | 'error'
+  /** kind === 'delta' 时新增的文本 */
+  delta?: string
+  /** kind === 'done' 时的最终文本 */
+  text?: string
+  /** kind === 'done' 时是否有变化（没有则等于原文） */
+  changed?: boolean
+  /** kind === 'error' 时的错误信息 */
   error?: string
 }

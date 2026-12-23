@@ -1,7 +1,9 @@
 import type {
   AiStatus,
+  AiStreamEvent,
   AiTestResult,
   AppInfo,
+  AutoBackupStatus,
   BackupResult,
   BulkUpdate,
   BulkUpdateResult,
@@ -11,11 +13,13 @@ import type {
   ExportResult,
   ImportResult,
   ImportScanResult,
+  JsonImportResult,
   McpStatus,
   ModelListResult,
   Note,
   NoteDraft,
   NotePatch,
+  NoteSummary,
   OrganizeAllResult,
   OrganizeBatchProgress,
   OrganizeResult,
@@ -53,9 +57,14 @@ export interface NotebookApi {
     test(): Promise<AiTestResult>
     models(overrides?: Partial<Settings>): Promise<ModelListResult>
     organize(text: string): Promise<OrganizeResult>
+    /** 流式整理正文：最终结果由 Promise 返回，增量文本通过 on.aiStream 推送 */
+    organizeStream(input: { id: string; text: string }): Promise<OrganizeResult>
+    /** 取消正在进行的流式整理 */
+    cancelOrganizeStream(id: string): Promise<{ ok: boolean }>
   }
   notes: {
-    all(): Promise<Note[]>
+    /** 列表摘要（不含正文全文；全文用 get 按需取） */
+    all(): Promise<NoteSummary[]>
     get(id: string): Promise<Note | null>
     create(draft: NoteDraft): Promise<Note>
     update(id: string, patch: NotePatch): Promise<Note>
@@ -67,8 +76,8 @@ export interface NotebookApi {
     merge(ids: string[]): Promise<{ ok: true; note: Note; removed: string[] }>
     remove(id: string): Promise<{ ok: boolean; error?: string }>
     removeMany(ids: string[]): Promise<{ ok: boolean; removed: string[]; failed: Array<{ id: string; error: string }> }>
-    /** 回收站列表（最近删除的在前） */
-    trash(): Promise<Note[]>
+    /** 回收站列表（最近删除的在前；摘要形式，不含正文全文） */
+    trash(): Promise<NoteSummary[]>
     restore(id: string): Promise<{ ok: boolean; note?: Note; error?: string }>
     restoreMany(ids: string[]): Promise<{ ok: boolean; restored: string[]; failed: Array<{ id: string; error: string }> }>
     /** 彻底删除回收站里的一条笔记 */
@@ -119,6 +128,14 @@ export interface NotebookApi {
   backup: {
     create(): Promise<BackupResult>
     restore(): Promise<RestoreResult>
+    /** 导出完整数据为单个 JSON 文件（笔记 + 回收站 + 脱敏设置） */
+    exportJson(): Promise<BackupResult>
+    /** 从 JSON 文件合并导入（已存在的笔记 id 跳过） */
+    importJson(): Promise<JsonImportResult>
+    /** 自动备份状态（目录、份数、最近一次时间） */
+    status(): Promise<AutoBackupStatus>
+    /** 立即在自动备份目录生成一份备份（并清理超出保留份数的旧备份） */
+    runNow(): Promise<BackupResult>
   }
   /** 导出诊断信息（版本、日志、脱敏配置摘要，不含任何密钥） */
   diagnostics: {
@@ -165,5 +182,7 @@ export interface NotebookApi {
     mcpStatus(cb: (s: McpStatus) => void): () => void
     toast(cb: (p: { type: string; message: string }) => void): () => void
     quickFocus(cb: () => void): () => void
+    /** AI 流式整理增量 */
+    aiStream(cb: (p: AiStreamEvent) => void): () => void
   }
 }

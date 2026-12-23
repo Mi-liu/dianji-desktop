@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { MdPreview } from 'md-editor-v3'
 import { useNotesStore } from '../stores/notes'
@@ -24,9 +24,11 @@ const composeMode = ref<'plain' | 'md'>('plain')
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 const mdEditor = ref<InstanceType<typeof MarkdownEditor> | null>(null)
 
-/* ---------- AI 整理预览 ---------- */
+/* ---------- AI 整理预览（流式输出） ---------- */
 const organizing = ref(false)
 const previewOpen = ref(false)
+/** 正在流式生成中：预览实时追加文本，可点「停止生成」取消 */
+const previewStreaming = ref(false)
 const previewFrom = ref('')
 const previewTo = ref('')
 /** 用户点了「应用整理结果」时的原文与结果；保存时据此原文留底并避免重复整理 */
@@ -34,6 +36,9 @@ const appliedFrom = ref('')
 const appliedTo = ref('')
 /** 每次发起 AI 整理自增；关闭弹窗时作废，避免旧请求返回后弹出预览 */
 let organizeToken = 0
+/** 当前流式请求 id（用于匹配 aiStream 事件与取消） */
+let organizeId = ''
+let streamUnsub: (() => void) | null = null
 
 const open = computed({
   get: () => ui.composing,
@@ -48,7 +53,7 @@ const mdTheme = computed(() => (settings.dark ? 'dark' : 'light'))
 const voiceHint = computed(() => (voice.ready ? '' : '语音未启用'))
 
 const keyHint = computed(() =>
-  composeMode.value === 'plain' ? 'Enter 保存 · Ctrl+Enter 换行' : '右侧实时预览 · Ctrl+Enter 保存 · Enter 换行'
+  composeMode.value === 'plain' ? 'Enter 保存 · Ctrl+Enter 换行' : '右侧实时预览 · Ctrl+Enter 保存 · Enter 换行',
 )
 
 const aiHint = computed(() => {
@@ -65,16 +70,47 @@ watch(
     appliedFrom.value = ''
     appliedTo.value = ''
     previewOpen.value = false
+    cancelStream()
     organizeToken++
     organizing.value = false
+    previewStreaming.value = false
     if (!v) {
       text.value = ''
       return
     }
     await nextTick()
     focusInput()
-  }
+  },
 )
+
+/** 取消当前正在跑的流式整理（主进程会中断请求） */
+function cancelStream(): void {
+  if (organizeId) {
+    void api.ai.cancelOrganizeStream(organizeId).catch(() => {})
+    organizeId = ''
+  }
+  previewStreaming.value = false
+}
+
+onMounted(() => {
+  streamUnsub = api.on.aiStream((p) => {
+    if (!organizeId || p.id !== organizeId) return
+    if (p.kind === 'delta' && p.delta) previewTo.value += p.delta
+  })
+})
+
+onBeforeUnmount(() => {
+  streamUnsub?.()
+  if (organizeId) void api.ai.cancelOrganizeStream(organizeId).catch(() => {})
+})
+
+// 预览弹窗被关闭（× / Esc / 放弃）时，取消还没生成完的流
+watch(previewOpen, (open) => {
+  if (!open && previewStreaming.value) {
+    cancelStream()
+    organizing.value = false
+  }
+})
 
 watch(composeMode, async () => {
   if (!ui.composing) return
@@ -94,25 +130,48 @@ async function runOrganize(): Promise<void> {
     focusInput()
     return
   }
-  organizing.value = true
+  // 上一次还没生成完：先取消掉，再开新的一路
+  cancelStream()
   const token = ++organizeToken
+  const id = `org-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  organizeId = id
+  organizing.value = true
+  previewStreaming.value = true
+  previewFrom.value = value
+  previewTo.value = ''
+  previewOpen.value = true
   try {
-    const res = await api.ai.organize(value)
-    // 整理期间弹窗被关闭：结果直接丢弃，不弹预览
+    const res = await api.ai.organizeStream({ id, text: value })
+    // 整理期间弹窗被关闭 / 被新请求取代：结果直接丢弃
     if (token !== organizeToken || !ui.composing) return
-    if (!res.changed) {
-      ElMessage.success('内容已经很清晰，无需整理')
-      return
-    }
-    previewFrom.value = value
     previewTo.value = res.text
-    previewOpen.value = true
+    previewStreaming.value = false
+    if (!res.changed) {
+      previewOpen.value = false
+      ElMessage.success('内容已经很清晰，无需整理')
+    }
   } catch (e) {
     if (token !== organizeToken) return
-    ElMessage.error(String((e as Error)?.message || e))
+    const msg = String((e as Error)?.message || e)
+    previewStreaming.value = false
+    previewOpen.value = false
+    if (msg !== '已取消') ElMessage.error(msg)
   } finally {
-    if (token === organizeToken) organizing.value = false
+    if (token === organizeToken) {
+      organizing.value = false
+      previewStreaming.value = false
+      if (organizeId === id) organizeId = ''
+    }
   }
+}
+
+/** 停止生成：取消请求并关闭预览（已生成一半的内容不采用） */
+function stopOrganize(): void {
+  cancelStream()
+  organizeToken++
+  organizing.value = false
+  previewOpen.value = false
+  ElMessage.info('已停止生成')
 }
 
 function applyPreview(): void {
@@ -231,11 +290,7 @@ async function insertVoice(): Promise<void> {
       <div class="compose-foot">
         <div class="compose-foot-info">
           <div class="compose-foot-tools">
-            <el-button
-              :disabled="saving || !voice.ready"
-              :title="voice.ready ? '语音口述' : '语音转写未启用'"
-              @click="insertVoice"
-            >
+            <el-button :disabled="saving || !voice.ready" :title="voice.ready ? '语音口述' : '语音转写未启用'" @click="insertVoice">
               <Icon name="mic" />
               <span>{{ voice.recording ? `${voice.seconds}s` : '语音' }}</span>
             </el-button>
@@ -251,9 +306,7 @@ async function insertVoice(): Promise<void> {
             <el-checkbox v-model="organizeBody" size="small" :disabled="localOnly">整理正文</el-checkbox>
             <el-checkbox v-model="localOnly" size="small">只用本地规则（不调 AI）</el-checkbox>
           </div>
-          <div class="hint">
-            {{ keyHint }} · {{ aiHint }}{{ voiceHint ? ` · ${voiceHint}` : '' }}
-          </div>
+          <div class="hint">{{ keyHint }} · {{ aiHint }}{{ voiceHint ? ` · ${voiceHint}` : '' }}</div>
         </div>
         <div class="compose-foot-actions">
           <el-button :disabled="saving" @click="ui.closeCompose()">取消</el-button>
@@ -285,21 +338,29 @@ async function insertVoice(): Promise<void> {
       </div>
     </template>
 
-    <p class="organize-note">下面是整理后的正文渲染效果，原始录入会留存，保存后可在笔记详情里回看。</p>
-    <div class="organize-preview">
+    <p class="organize-note">
+      <template v-if="previewStreaming">
+        <span class="organize-streaming">AI 正在整理正文，结果会实时显示在下方…</span>
+      </template>
+      <template v-else>下面是整理后的正文渲染效果，原始录入会留存，保存后可在笔记详情里回看。</template>
+    </p>
+    <div class="organize-preview" :class="{ streaming: previewStreaming }">
       <MdPreview
+        v-if="previewTo"
         :model-value="previewTo"
         :theme="mdTheme"
         editor-id="compose-organize-preview"
         :no-echarts="true"
         :no-mermaid="true"
       />
+      <div v-else class="organize-wait">正在等待模型返回…</div>
     </div>
 
     <template #footer>
       <div class="organize-foot">
-        <el-button @click="previewOpen = false">放弃</el-button>
-        <el-button type="primary" @click="applyPreview">应用整理结果</el-button>
+        <el-button v-if="previewStreaming" @click="stopOrganize">停止生成</el-button>
+        <el-button v-else @click="previewOpen = false">放弃</el-button>
+        <el-button type="primary" :disabled="previewStreaming" @click="applyPreview">应用整理结果</el-button>
       </div>
     </template>
   </el-dialog>

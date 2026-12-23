@@ -1,7 +1,7 @@
 import { net } from 'electron'
 import type { Note, ProviderPreset, AiTestResult, ModelListResult, SearchResult } from '../shared/types'
 import { loadSettings, saveSettings, sessionId, normalizeCategoryPath } from './settings'
-import { allNotes } from './store'
+import { allNotes, summarizeNote } from './store'
 import { categoryPaths, collectTags } from './catalog'
 import { deriveTitle, stripTitleCategoryPrefix, normalizeTags } from './text'
 
@@ -218,10 +218,22 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
+/** 统一的 HTTP 错误文案（非流式与流式共用） */
+function httpError(status: number, detail: unknown): string {
+  let msg = `AI 接口 ${status}：${String(detail || '').slice(0, 300)}`
+  if (/MissingSessionID|x-opencode-session/i.test(String(detail))) {
+    msg +=
+      '\n→ OpenCode Go 要求 x-opencode-session 会话头：本应用对 opencode.ai 会自动补，若仍报错，' +
+      '请在设置 →「额外请求头」里加一行 `x-opencode-session: ses_xxx`（任意稳定字符串）；' +
+      'Base URL 要用 https://opencode.ai/inference/go/openai/v1 。'
+  }
+  return msg
+}
+
 /** 统一对话入口（OpenAI 兼容协议） */
 export async function chat(
   messages: ChatMessage[],
-  opts: { temperature?: number; timeoutMs?: number; signal?: AbortSignal } = {}
+  opts: { temperature?: number; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<string> {
   const cfg = loadSettings()
   if (!cfg.apiKey) throw new Error('还没有填写 API Key（设置 → AI 服务）')
@@ -255,20 +267,118 @@ export async function chat(
   if (!resp) throw new Error('AI 接口没有返回')
   if (!resp.ok) {
     const detail = await resp.text().catch(() => '')
-    let msg = `AI 接口 ${resp.status}：${String(detail).slice(0, 300)}`
-    if (/MissingSessionID|x-opencode-session/i.test(String(detail))) {
-      msg +=
-        '\n→ OpenCode Go 要求 x-opencode-session 会话头：本应用对 opencode.ai 会自动补，若仍报错，' +
-        '请在设置 →「额外请求头」里加一行 `x-opencode-session: ses_xxx`（任意稳定字符串）；' +
-        'Base URL 要用 https://opencode.ai/inference/go/openai/v1 。'
-    }
-    throw new Error(msg)
+    throw new Error(httpError(resp.status, detail))
   }
   const data = (await resp.json()) as Record<string, unknown>
   const choices = data?.choices as Array<Record<string, unknown>> | undefined
   const text = extractText(choices && choices[0] ? choices[0].message : null)
   if (!text) throw new Error('AI 返回为空')
   return text
+}
+
+/**
+ * 流式对话入口（OpenAI 兼容 SSE）：边收边通过 onDelta 推送增量，最终返回完整文本。
+ * 服务端忽略 stream:true 直接返回 JSON 时自动降级为一次性读取。
+ * 注意：request() 的超时只覆盖到响应头返回，生成本身不设总时长上限，由 signal 取消。
+ */
+export async function chatStream(
+  messages: ChatMessage[],
+  opts: { temperature?: number; timeoutMs?: number; signal?: AbortSignal; onDelta?: (delta: string) => void } = {},
+): Promise<string> {
+  const cfg = loadSettings()
+  if (!cfg.apiKey) throw new Error('还没有填写 API Key（设置 → AI 服务）')
+  const base = baseUrlOf(cfg.baseUrl)
+  const body: Record<string, unknown> = {
+    model: cfg.model,
+    messages,
+    temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.3,
+    stream: true,
+  }
+  const url = base + '/chat/completions'
+  const init: RequestInit = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...buildHeaders(cfg, base) },
+    body: JSON.stringify(body),
+  }
+  let resp: Response | null = null
+  for (let attempt = 1; attempt <= CHAT_MAX_ATTEMPTS; attempt++) {
+    resp = await request(url, init, opts.timeoutMs || cfg.timeoutMs, 'AI 接口', opts.signal)
+    if (resp.ok) break
+    if (!RETRYABLE_STATUS.has(resp.status) || attempt === CHAT_MAX_ATTEMPTS) break
+    const retryAfter = Number(resp.headers?.get?.('retry-after'))
+    const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 8000) : 400 * 2 ** (attempt - 1)
+    try {
+      await resp.body?.cancel()
+    } catch {
+      /* 忽略释放响应体失败 */
+    }
+    await sleep(waitMs, opts.signal)
+  }
+  if (!resp) throw new Error('AI 接口没有返回')
+  if (!resp.ok) {
+    const detail = await resp.text().catch(() => '')
+    throw new Error(httpError(resp.status, detail))
+  }
+
+  // 个别兼容服务会忽略 stream:true，直接按普通 JSON 返回
+  const contentType = String(resp.headers?.get?.('content-type') || '')
+  if (!resp.body || contentType.includes('application/json')) {
+    const data = (await resp.json()) as Record<string, unknown>
+    const choices = data?.choices as Array<Record<string, unknown>> | undefined
+    const text = extractText(choices && choices[0] ? choices[0].message : null)
+    if (!text) throw new Error('AI 返回为空')
+    opts.onDelta?.(text)
+    return text
+  }
+
+  const reader = resp.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let full = ''
+  let done = false
+  try {
+    while (!done) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      buffer += decoder.decode(chunk.value, { stream: true })
+      let nl = buffer.indexOf('\n')
+      while (nl >= 0) {
+        const line = buffer.slice(0, nl).replace(/\r$/, '')
+        buffer = buffer.slice(nl + 1)
+        nl = buffer.indexOf('\n')
+        const trimmed = line.trim()
+        if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) continue
+        const payload = trimmed.slice(5).trim()
+        if (payload === '[DONE]') {
+          done = true
+          break
+        }
+        try {
+          const obj = JSON.parse(payload) as Record<string, unknown>
+          const choices = obj.choices as Array<Record<string, unknown>> | undefined
+          const delta = choices && choices[0] ? (choices[0].delta as Record<string, unknown> | undefined) : undefined
+          const piece = delta ? extractText(delta.content) : ''
+          if (piece) {
+            full += piece
+            opts.onDelta?.(piece)
+          }
+        } catch {
+          /* 单行 JSON 不完整或非标准数据：忽略该行 */
+        }
+      }
+    }
+  } catch (e) {
+    if (opts.signal?.aborted) throw new Error('已取消')
+    throw e
+  } finally {
+    try {
+      await reader.cancel()
+    } catch {
+      /* 流已结束 */
+    }
+  }
+  if (!full.trim()) throw new Error('AI 返回为空')
+  return full
 }
 
 export function aiConfigured(): boolean {
@@ -299,7 +409,10 @@ export async function listModels(overrides?: Partial<ReturnType<typeof loadSetti
   if (!arr) throw new Error('接口返回的不是标准 { data: [...] } 结构，模型名请手动填写')
   const models: string[] = []
   for (const item of arr) {
-    const id = typeof item === 'string' ? item : (item as Record<string, unknown>)?.id || (item as Record<string, unknown>)?.name || (item as Record<string, unknown>)?.model
+    const id =
+      typeof item === 'string'
+        ? item
+        : (item as Record<string, unknown>)?.id || (item as Record<string, unknown>)?.name || (item as Record<string, unknown>)?.model
     if (id && !models.includes(String(id))) models.push(String(id))
   }
   models.sort((a, b) => a.localeCompare(b))
@@ -312,7 +425,10 @@ export async function listModels(overrides?: Partial<ReturnType<typeof loadSetti
 export function parseJsonLoose(text: string): Record<string, unknown> | null {
   if (!text) return null
   let s = String(text).trim()
-  s = s.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim()
+  s = s
+    .replace(/^```(?:json)?/i, '')
+    .replace(/```$/, '')
+    .trim()
   const start = s.indexOf('{')
   const end = s.lastIndexOf('}')
   if (start === -1 || end === -1 || end <= start) return null
@@ -403,7 +519,7 @@ export async function organizeText(text: string): Promise<string> {
         ].join('\n'),
       },
     ],
-    { temperature: 0.1 }
+    { temperature: 0.1 },
   )
   const obj = parseJsonLoose(res)
   let candidate = ''
@@ -420,14 +536,49 @@ export async function organizeText(text: string): Promise<string> {
   return acceptOrganized(candidate, raw) || raw
 }
 
+const ORGANIZE_STREAM_SYSTEM = [
+  '你是一个中文笔记整理助手。用户会给你一段刚录入的原始文本，你需要把它整理成易读的 Markdown 笔记正文。',
+  '直接输出整理后的 Markdown 正文：不要解释、不要寒暄、不要输出 JSON，不要用 ``` 把整段包起来。',
+  '不需要调整时（原文已经很清晰）原样输出原文。',
+].join('\n')
+
+/**
+ * 流式整理正文（新建弹窗的「AI 整理」预览用）：边生成边通过 onDelta 推送，最终返回整理结果。
+ * 与 organizeText 共用同一套整理规则与结果校验；没把握时返回原文。
+ */
+export async function organizeTextStream(
+  text: string,
+  opts: { signal?: AbortSignal; onDelta?: (delta: string) => void } = {},
+): Promise<string> {
+  const raw = String(text || '').trim()
+  if (!raw) throw new Error('内容为空')
+  if (!aiConfigured()) throw new Error('还没有配置 AI（设置 → AI 服务）：先在设置里填好 Base URL、API Key 和模型名')
+  if (raw.length > ORGANIZE_MAX_CHARS) throw new Error(`内容较长（超过 ${ORGANIZE_MAX_CHARS} 字），为避免丢内容暂不自动整理`)
+  const res = await chatStream(
+    [
+      { role: 'system', content: ORGANIZE_STREAM_SYSTEM },
+      {
+        role: 'user',
+        content: [ORGANIZE_RULES, '原始文本：', '"""', raw, '"""', '直接输出整理后的 Markdown 正文：'].join('\n'),
+      },
+    ],
+    { temperature: 0.1, signal: opts.signal, onDelta: opts.onDelta },
+  )
+  // 模型偶尔还是按老习惯包成 JSON：把 organized 字段取出来
+  let candidate = res.trim()
+  if (candidate.startsWith('{')) {
+    const obj = parseJsonLoose(candidate)
+    if (obj && typeof obj.organized === 'string') candidate = obj.organized
+  }
+  return acceptOrganized(candidate, raw) || raw
+}
+
 export async function classify(text: string, opts: { signal?: AbortSignal } = {}): Promise<ClassifyResult> {
   const existingPaths = categoryPaths().filter((p) => p !== '未分类')
   const existingTags = collectTags()
 
   const user = [
-    existingPaths.length
-      ? `已有分类路径（优先复用，用 / 表示层级）：${existingPaths.join('、')}`
-      : '已有分类路径：无',
+    existingPaths.length ? `已有分类路径（优先复用，用 / 表示层级）：${existingPaths.join('、')}` : '已有分类路径：无',
     '规则：分类表达「归属」，标题表达「这条具体是什么事」。',
     '先判断内容主体是哪个系统/项目，再选分类；同一个客户下的不同系统是并列项目，不是父子关系。例如 客户A 下的 项目A、项目B、项目C 应各自占一层（客户A/项目A、客户A/项目B、客户A/项目C），不能把「项目C」并进「项目A」。',
     '不要只因为标题/标签里都有「账号密码」「测试账号」「项目资料」或都属于同一个客户，就把两个不同系统并成一个项目；必须看内容里明确出现的系统名、域名、模块名。',
@@ -451,7 +602,7 @@ export async function classify(text: string, opts: { signal?: AbortSignal } = {}
         summary: '一句话说明这条记的是什么事，不超过 50 字',
       },
       null,
-      2
+      2,
     ),
   ].join('\n')
 
@@ -460,7 +611,7 @@ export async function classify(text: string, opts: { signal?: AbortSignal } = {}
       { role: 'system', content: CLASSIFY_SYSTEM },
       { role: 'user', content: user },
     ],
-    { temperature: 0.2, signal: opts.signal }
+    { temperature: 0.2, signal: opts.signal },
   )
 
   const obj = parseJsonLoose(raw)
@@ -470,13 +621,18 @@ export async function classify(text: string, opts: { signal?: AbortSignal } = {}
     throw new Error(`AI 返回的不是有效的归类结果（格式不对或被截断）：${String(raw).replace(/\s+/g, ' ').slice(0, 120)}`)
   }
   const category = normalizeCategoryPath(obj.category)
-  const title = String(obj.title || '').trim().slice(0, 40) || deriveTitle(text)
+  const title =
+    String(obj.title || '')
+      .trim()
+      .slice(0, 40) || deriveTitle(text)
   return {
     title: stripTitleCategoryPrefix(title, category),
     category,
     tags: normalizeTags(obj.tags as string[]),
     keywords: normalizeTags(obj.keywords as string[], 8),
-    summary: String(obj.summary || '').trim().slice(0, 120),
+    summary: String(obj.summary || '')
+      .trim()
+      .slice(0, 120),
     ai: true,
     raw: obj.title ? '' : String(raw).slice(0, 200),
   }
@@ -513,14 +669,19 @@ const AI_SEARCH_SYSTEM = [
 
 function aiSearchCatalog(notes: Note[]): Array<Record<string, unknown>> {
   return notes.map((n, i) => {
-    const text = String(n.text || '').replace(/\s+/g, ' ').trim()
+    const text = String(n.text || '')
+      .replace(/\s+/g, ' ')
+      .trim()
     return {
       key: `n${i + 1}`,
       title: n.title || '无标题',
       category: n.category || '未分类',
       tags: n.tags || [],
       keywords: n.keywords || [],
-      brief: String(n.summary || '').trim().slice(0, 80) || text.slice(0, 120),
+      brief:
+        String(n.summary || '')
+          .trim()
+          .slice(0, 80) || text.slice(0, 120),
     }
   })
 }
@@ -538,7 +699,7 @@ function aiSearchPrompt(query: string, entries: Array<Record<string, unknown>>, 
 /** AI 检索：把笔记目录交给模型，按语义挑出相关笔记 */
 export async function aiSearch(
   query: string,
-  opts: { limit?: number; onBatch?: (done: number, total: number) => void; signal?: AbortSignal } = {}
+  opts: { limit?: number; onBatch?: (done: number, total: number) => void; signal?: AbortSignal } = {},
 ): Promise<SearchResult> {
   const q = String(query || '').trim()
   if (!q) throw new Error('查询为空')
@@ -570,7 +731,7 @@ export async function aiSearch(
         { role: 'system', content: AI_SEARCH_SYSTEM },
         { role: 'user', content: aiSearchPrompt(q, entries, b + 1, batches.length) },
       ],
-      { temperature: 0.1, signal }
+      { temperature: 0.1, signal },
     )
     const obj = parseJsonLoose(raw) || {}
     // 兼容三种输出：{matches:[{key,score}]}、{ids:[key]}、以及模型习惯性写回 id 的情况
@@ -582,9 +743,7 @@ export async function aiSearch(
     for (const rawRow of rows) {
       const row = rawRow as Record<string, unknown>
       let key =
-        typeof rawRow === 'number'
-          ? `n${rawRow}`
-          : String(typeof rawRow === 'string' ? rawRow : row?.key || row?.id || row?.k || '').trim()
+        typeof rawRow === 'number' ? `n${rawRow}` : String(typeof rawRow === 'string' ? rawRow : row?.key || row?.id || row?.k || '').trim()
       // 模型偶尔直接回序号（3 / "3"），补成 n3
       if (/^\d+$/.test(key)) key = `n${key}`
       const note = byKey.get(key)
@@ -627,7 +786,7 @@ export async function aiSearch(
   const picked = [...best.entries()]
     .sort((a, b) => b[1] - a[1] || (byId.get(b[0])?.createdAt || 0) - (byId.get(a[0])?.createdAt || 0))
     .slice(0, limit)
-    .map(([id, score]) => ({ ...(byId.get(id) as Note), score: Math.round(score * 10) / 10 }))
+    .map(([id, score]) => ({ ...summarizeNote(byId.get(id) as Note), score: Math.round(score * 10) / 10 }))
 
   return {
     ok: true,
