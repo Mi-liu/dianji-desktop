@@ -45,7 +45,7 @@ CI（`.github/workflows/ci.yml`）在 PR / push main 时跑 `npm run build` + `n
 - 默认 `closeToTray: true`，关窗口只是收进托盘；再启动一次 `electron.exe .` 可唤出主窗口。
 - 界面自检：非打包环境用 `DIANJI_SHOT=<png 路径>`（`DIANJI_SHOT_JS` 注入脚本、`DIANJI_SHOT_TARGET=quick` 截速记浮窗、`--user-data-dir` 隔离 profile）；正式包已禁用。截图前清掉残留 Electron 根进程，避免单实例锁。
 - 样式在 `src/renderer/src/styles/` 多个分区文件里；`@media` 必须放末尾；改样式要兼顾 4 主色 × 浅/深，参考 `docs/开发须知.md` 第 9 节与 `components/Icon.vue`（不用 emoji 图标）。
-- 历史设计规格与每日记忆在本地 `.workbuddy/`（已 gitignore，不入库）；它不是仓库事实来源，不要依赖它存在。
+- 历史设计规格（更名前的旧版）归档在 `docs/design/`，只作设计细节参考；与 `docs/开发须知.md` 第 9 节或当前代码冲突时以后者为准。`docs/design/README.md` 列出了已失效的规则。
 
 ## 发布速查
 
