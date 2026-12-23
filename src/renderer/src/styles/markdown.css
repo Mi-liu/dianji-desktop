@@ -574,7 +574,7 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-di
   top: 0;
   z-index: 10;
   margin: 0 -40px;
-  padding: 24px 40px 12px;
+  padding: 10px 40px;
   border-bottom: 1px solid transparent;
   background: transparent;
   box-shadow: none;

@@ -5,8 +5,11 @@
    ========================================================= */
 
 .workspace {
+  --sidebar-w: 236px;
+  --list-w: 336px;
+  position: relative;
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   /* 第一行：中栏（笔记列表）+ 右栏（主内容区）合并成一张圆角面板；第二行留给底部状态条 */
   grid-template-rows: minmax(0, 1fr) auto;
   height: 100vh;
@@ -24,10 +27,11 @@
 
 /* 笔记列表 + 右侧主内容区：同一张带圆角的面板 */
 .main-surface {
+  position: relative;
   display: grid;
   grid-column: 2;
   grid-row: 1;
-  grid-template-columns: 336px minmax(0, 1fr);
+  grid-template-columns: var(--list-w) minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   margin: 10px 12px 6px 0;
@@ -45,4 +49,59 @@
 .main-surface > .col-right {
   grid-column: 2;
   grid-row: 1;
+}
+
+/* ---------------- 可拖拽分栏边界 ----------------
+   侧边栏/笔记列表的交界、笔记列表/主视图的交界各放一条命中区；
+   命中区 9px 宽，视觉线仍收成 1px，悬停 / 拖动 / 键盘聚焦时高亮为主色。 */
+
+.pane-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 40;
+  width: 9px;
+  transform: translateX(-50%);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.pane-resizer::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--line);
+  content: '';
+  opacity: 0.75;
+  transition: width var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out);
+}
+
+.pane-resizer:hover::before,
+.pane-resizer.dragging::before,
+.pane-resizer:focus-visible::before {
+  width: 2px;
+  background: var(--accent);
+  opacity: 1;
+}
+
+.pane-resizer:focus-visible {
+  outline: none;
+}
+
+.pane-resizer-sidebar {
+  left: var(--sidebar-w);
+}
+
+.pane-resizer-list {
+  left: var(--list-w);
+}
+
+body.pane-resizing,
+body.pane-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }

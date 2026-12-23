@@ -39,21 +39,6 @@ function pickCategory(path: string): void {
   }
 }
 
-function pickTag(name: string): void {
-  notes.setTag(name)
-  const list = notes.visible
-  if (!list.length) {
-    notes.selectedId = null
-    notes.setView('detail')
-    return
-  }
-  if (list.some((n) => n.id === notes.selectedId)) {
-    notes.setView('detail')
-  } else {
-    notes.select(list[0].id)
-  }
-}
-
 function allNotes(): void {
   notes.setCategory(null)
   notes.setTag(null)
@@ -135,28 +120,6 @@ async function exportAll(): Promise<void> {
         <div v-else class="hint" style="padding: 4px 10px">
           {{ notes.loadError ? '读取笔记失败，看中栏提示' : '还没有分类，先记一条试试' }}
         </div>
-      </div>
-
-      <div class="nav-section">
-        <div class="nav-group-head">
-          <span>标签</span>
-          <button type="button" class="nav-manage" title="重命名 / 合并 / 删除标签" @click="ui.openTaxonomy('tag')">管理</button>
-        </div>
-        <div v-if="notes.tags.length" class="tag-cloud">
-          <button
-            v-for="t in notes.tags"
-            :key="t.name"
-            type="button"
-            class="tag-pill"
-            :class="{ active: notes.tag === t.name }"
-            :title="`#${t.name} · ${t.count} 条`"
-            @click="pickTag(t.name)"
-          >
-            <span>#{{ t.name }}</span>
-            <span class="n">{{ t.count }}</span>
-          </button>
-        </div>
-        <div v-else class="hint" style="padding: 4px 10px">还没有标签</div>
       </div>
     </div>
 
