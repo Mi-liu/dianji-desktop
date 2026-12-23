@@ -168,6 +168,11 @@ function onKeydown(e: KeyboardEvent): void {
       <NoteList />
       <main class="col-right">
         <DetailPane v-if="notes.view === 'detail' && notes.selected" :key="notes.selected.id" :note="notes.selected" />
+        <div v-else-if="notes.view === 'detail' && notes.selectedId" class="right-pane">
+          <div class="right-empty">
+            <div class="d">正在读取笔记…</div>
+          </div>
+        </div>
         <div v-else-if="notes.view === 'detail'" class="right-pane">
           <div class="right-empty">
             <span class="ic"><Icon name="file-text" :size="20" /></span>

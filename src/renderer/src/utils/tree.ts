@@ -1,4 +1,4 @@
-import type { CategoryNode, Note } from '@shared/types'
+import type { CategoryNode } from '@shared/types'
 
 const MAX_DEPTH = 6
 
@@ -14,7 +14,7 @@ export function normalizeCategoryPath(input: unknown): string {
   return segs.length ? segs.join('/') : '未分类'
 }
 
-export function inCategory(note: Note, path: string): boolean {
+export function inCategory(note: { category: string }, path: string): boolean {
   const want = String(path || '').replace(/\/+$/, '')
   if (!want) return true
   const own = normalizeCategoryPath(note.category)
@@ -22,7 +22,7 @@ export function inCategory(note: Note, path: string): boolean {
 }
 
 /** 用笔记 + 设置里的分类清单建树：每项带直属条数与含子级总数，空分类自动剪掉 */
-export function buildTree(notes: Note[], declared: string[] = []): CategoryNode[] {
+export function buildTree(notes: Array<{ category: string }>, declared: string[] = []): CategoryNode[] {
   const counts = new Map<string, number>()
   for (const n of notes) {
     const p = normalizeCategoryPath(n.category)

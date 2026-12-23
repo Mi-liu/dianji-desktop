@@ -58,7 +58,9 @@
 .el-textarea__inner:focus,
 .el-select__wrapper.is-focused {
   background: var(--bg-panel) !important;
-  box-shadow: 0 0 0 1px var(--accent) inset, 0 0 0 3px var(--accent-ring) !important;
+  box-shadow:
+    0 0 0 1px var(--accent) inset,
+    0 0 0 3px var(--accent-ring) !important;
 }
 
 .el-input__inner,
@@ -125,7 +127,9 @@
   border-radius: var(--r-md);
   color: var(--muted);
   font-size: 18px;
-  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
 }
 
 .note-dialog .el-dialog__headerbtn .el-dialog__close {
@@ -300,4 +304,13 @@
 
 .settings-popper .el-select-dropdown__item {
   font-size: 14px;
+}
+
+/* 设置页：自动备份开关 + 保留份数 */
+.auto-backup-ctl {
+  gap: 10px;
+}
+
+.auto-backup-keep {
+  width: 108px;
 }

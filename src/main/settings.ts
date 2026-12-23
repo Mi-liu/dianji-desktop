@@ -17,7 +17,13 @@ function normalizeHexColor(input: unknown): string | null {
   if (!s) return null
   if (!s.startsWith('#')) s = '#' + s
   if (/^#[0-9a-f]{3}$/.test(s)) {
-    s = '#' + s.slice(1).split('').map((c) => c + c).join('')
+    s =
+      '#' +
+      s
+        .slice(1)
+        .split('')
+        .map((c) => c + c)
+        .join('')
   }
   return /^#[0-9a-f]{6}$/.test(s) ? s : null
 }
@@ -41,8 +47,7 @@ function normalizeCustomThemes(input: unknown): CustomTheme[] {
     seenIds.add(id)
     let name = typeof item.name === 'string' ? item.name.trim().slice(0, MAX_THEME_NAME) : ''
     if (!name) name = `自定义 ${out.length + 1}`
-    const text: ThemeTextMode =
-      item.text === 'white' || item.text === 'black' ? item.text : 'auto'
+    const text: ThemeTextMode = item.text === 'white' || item.text === 'black' ? item.text : 'auto'
     out.push({ id: id as CustomTheme['id'], name, color, text })
     if (out.length >= MAX_CUSTOM_THEMES) break
   }
@@ -106,8 +111,30 @@ const DEFAULTS: Settings = {
   mcpPort: 3777,
   mcpKey: '',
   autoUpdate: true,
+  autoBackup: true,
+  autoBackupKeep: 7,
   windowBounds: null,
   trashRetentionDays: 30,
+}
+
+const AUTO_BACKUP_KEEP_DEFAULT = 7
+const AUTO_BACKUP_KEEP_ALLOWED = [3, 7, 14, 30] as const
+
+/** 自动备份保留份数只接受 3 / 7 / 14 / 30，其它值就近对齐 */
+function normalizeAutoBackupKeep(input: unknown): number {
+  if (input === null || input === undefined || input === '') return AUTO_BACKUP_KEEP_DEFAULT
+  const n = Math.floor(Number(input))
+  if (!Number.isFinite(n) || n <= 0) return AUTO_BACKUP_KEEP_DEFAULT
+  let best: number = AUTO_BACKUP_KEEP_DEFAULT
+  let bestDiff = Infinity
+  for (const d of AUTO_BACKUP_KEEP_ALLOWED) {
+    const diff = Math.abs(d - n)
+    if (diff < bestDiff) {
+      best = d
+      bestDiff = diff
+    }
+  }
+  return best
 }
 
 const TRASH_DAYS_DEFAULT = 30
@@ -189,11 +216,7 @@ export function settingsFile(): string {
 }
 
 function normalizeCategories(input: unknown): string[] {
-  const list = Array.isArray(input)
-    ? input
-    : typeof input === 'string'
-      ? input.split(/[\n,，]+/)
-      : []
+  const list = Array.isArray(input) ? input : typeof input === 'string' ? input.split(/[\n,，]+/) : []
   const out: string[] = []
   for (const item of list) {
     const p = normalizeCategoryPath(item)
@@ -226,6 +249,8 @@ export function loadSettings(): Settings {
   if (!merged.mcpKey) merged.mcpKey = 'nb_' + crypto.randomBytes(12).toString('hex')
   if (!merged.sessionId) merged.sessionId = 'ses_' + crypto.randomBytes(12).toString('hex')
   merged.trashRetentionDays = normalizeTrashRetentionDays(merged.trashRetentionDays)
+  merged.autoBackup = merged.autoBackup !== false
+  merged.autoBackupKeep = normalizeAutoBackupKeep(merged.autoBackupKeep)
   cache = merged
   return merged
 }
@@ -242,6 +267,8 @@ export function saveSettings(patch: Partial<Settings>): Settings {
   const timeout = Number(next.timeoutMs)
   next.timeoutMs = Number.isFinite(timeout) && timeout >= 3000 ? Math.floor(timeout) : 25000
   next.trashRetentionDays = normalizeTrashRetentionDays(next.trashRetentionDays)
+  next.autoBackup = next.autoBackup !== false
+  next.autoBackupKeep = normalizeAutoBackupKeep(next.autoBackupKeep)
   cache = next
   try {
     fs.mkdirSync(dataDir(), { recursive: true })

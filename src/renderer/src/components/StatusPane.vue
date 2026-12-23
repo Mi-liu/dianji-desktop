@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { Note } from '@shared/types'
+import type { NoteSummary } from '@shared/types'
 import { useNotesStore } from '../stores/notes'
 import { useSettingsStore } from '../stores/settings'
 import { relTime } from '../utils/format'
@@ -19,7 +19,7 @@ const retrying = ref(false)
 const includeOrganized = ref(false)
 
 /** 已整理过（有原始录入留底）的笔记数 */
-const organizedCount = computed(() => notes.all.filter((n) => n.rawText).length)
+const organizedCount = computed(() => notes.all.filter((n) => n.hasRawText).length)
 const organizeProgress = computed(() => notes.organizeProgress)
 const organizePct = computed(() => {
   const p = organizeProgress.value
@@ -28,7 +28,7 @@ const organizePct = computed(() => {
 })
 
 function organizeTargets(): number {
-  return notes.all.filter((n) => !n.aiPending && (includeOrganized.value || !n.rawText)).length
+  return notes.all.filter((n) => !n.aiPending && (includeOrganized.value || !n.hasRawText)).length
 }
 
 async function organizeAll(): Promise<void> {
@@ -42,7 +42,7 @@ async function organizeAll(): Promise<void> {
       `将逐条调用 AI 把 ${count} 条笔记的正文整理成 Markdown（原始录入会留底，可随时回看）。\n` +
         '每条都要请求一次模型，数量多时请耐心等待。',
       'AI 整理全部笔记',
-      { type: 'info', confirmButtonText: '开始整理', cancelButtonText: '取消' }
+      { type: 'info', confirmButtonText: '开始整理', cancelButtonText: '取消' },
     )
   } catch {
     return
@@ -61,11 +61,11 @@ async function retryAll(): Promise<void> {
   retrying.value = false
 }
 
-async function retry(note: Note): Promise<void> {
+async function retry(note: NoteSummary): Promise<void> {
   await notes.retryAi(note.id)
 }
 
-async function remove(note: Note): Promise<void> {
+async function remove(note: NoteSummary): Promise<void> {
   try {
     if (trashEnabled.value) {
       await ElMessageBox.confirm(`将《${note.title}》移入回收站？${retentionDays.value} 天内可随时还原。`, '移入回收站', {
@@ -110,8 +110,8 @@ async function remove(note: Note): Promise<void> {
         </div>
         <div class="organize-all-box">
           <p class="hint" style="margin: 0">
-            逐条把现有笔记的正文整理成易读的 Markdown（表格 / 小标题 / 连接串），原始录入会自动留底、可随时回看。
-            超过 6000 字或内容本身已清晰的会跳过；等待归类的笔记先不动。
+            逐条把现有笔记的正文整理成易读的 Markdown（表格 / 小标题 / 连接串），原始录入会自动留底、可随时回看。 超过 6000
+            字或内容本身已清晰的会跳过；等待归类的笔记先不动。
           </p>
           <div class="organize-all-row">
             <el-checkbox v-model="includeOrganized" :disabled="notes.organizing" size="small">
@@ -132,25 +132,27 @@ async function remove(note: Note): Promise<void> {
                 正在整理 {{ organizeProgress.done + 1 }} / {{ organizeProgress.total }} · {{ organizeProgress.currentTitle || '…' }}
               </span>
               <span v-else>
-                本轮结束（{{ organizeProgress.done }} / {{ organizeProgress.total }}）：整理
-                {{ organizeProgress.organized }} 条，跳过 {{ organizeProgress.skipped }} 条，失败
-                {{ organizeProgress.failed }} 条
+                本轮结束（{{ organizeProgress.done }} / {{ organizeProgress.total }}）：整理 {{ organizeProgress.organized }} 条，跳过
+                {{ organizeProgress.skipped }} 条，失败 {{ organizeProgress.failed }} 条
               </span>
               <span class="organize-all-counts">
                 成功 {{ organizeProgress.organized }} · 跳过 {{ organizeProgress.skipped }} · 失败 {{ organizeProgress.failed }}
               </span>
             </div>
-            <div v-if="organizeProgress.lastError" class="organize-all-err">
-              最近错误：{{ organizeProgress.lastError }}
-            </div>
+            <div v-if="organizeProgress.lastError" class="organize-all-err">最近错误：{{ organizeProgress.lastError }}</div>
           </div>
         </div>
 
-        <div class="status-head">等待归类 <span class="count-pill">{{ notes.pending.length }} 条</span></div>
+        <div class="status-head">
+          等待归类 <span class="count-pill">{{ notes.pending.length }} 条</span>
+        </div>
         <div v-for="n in notes.pending" :key="n.id" class="note-card sm" @click="notes.select(n.id)">
           <div class="body">
-            <div class="title"><span class="txt">{{ n.title }}</span><span class="badge warn">归类中</span></div>
-            <div class="excerpt">{{ n.text.slice(0, 90) }}</div>
+            <div class="title">
+              <span class="txt">{{ n.title }}</span
+              ><span class="badge warn">归类中</span>
+            </div>
+            <div class="excerpt">{{ n.excerpt || n.summary }}</div>
             <div class="meta">
               <span class="cat">{{ n.category }}</span>
               <span>{{ relTime(n.createdAt) }}</span>
@@ -163,10 +165,15 @@ async function remove(note: Note): Promise<void> {
           <div class="empty-title">没有等待归类的笔记</div>
         </div>
 
-        <div class="status-head">归类失败 <span class="count-pill">{{ notes.failed.length }} 条</span></div>
+        <div class="status-head">
+          归类失败 <span class="count-pill">{{ notes.failed.length }} 条</span>
+        </div>
         <div v-for="n in notes.failed" :key="n.id" class="note-card sm" @click="notes.select(n.id)">
           <div class="body">
-            <div class="title"><span class="txt">{{ n.title }}</span><span class="badge err">失败</span></div>
+            <div class="title">
+              <span class="txt">{{ n.title }}</span
+              ><span class="badge err">失败</span>
+            </div>
             <div class="excerpt" style="color: var(--danger)">{{ n.aiError }}</div>
             <div class="meta">
               <span class="cat">{{ n.category }}</span>

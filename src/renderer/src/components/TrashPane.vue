@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { Note } from '@shared/types'
+import type { NoteSummary } from '@shared/types'
 import { useNotesStore } from '../stores/notes'
 import { useSettingsStore } from '../stores/settings'
-import { fmtDateTime, oneLine } from '../utils/format'
+import { fmtDateTime } from '../utils/format'
 import Icon from './Icon.vue'
 
 const notes = useNotesStore()
@@ -31,22 +31,22 @@ const retentionDays = computed(() => {
 /** 保留天数 > 0 时删除进回收站；0 表示「永不保留」，回收站不再产生新条目 */
 const trashEnabled = computed(() => retentionDays.value > 0)
 
-function remainDays(n: Note): number {
+function remainDays(n: NoteSummary): number {
   const at = Number(n.deletedAt) || 0
   return Math.max(0, Math.ceil((at + retentionDays.value * DAY_MS - now.value) / DAY_MS))
 }
 
-function remainLabel(n: Note): string {
+function remainLabel(n: NoteSummary): string {
   if (!trashEnabled.value) return '永不保留'
   const d = remainDays(n)
   return d <= 0 ? '即将清理' : `剩 ${d} 天`
 }
 
-async function restore(n: Note): Promise<void> {
+async function restore(n: NoteSummary): Promise<void> {
   await notes.restore(n.id)
 }
 
-async function purge(n: Note): Promise<void> {
+async function purge(n: NoteSummary): Promise<void> {
   try {
     await ElMessageBox.confirm(`彻底删除《${n.title || '无标题'}》后将无法恢复，继续？`, '彻底删除', {
       type: 'warning',
@@ -91,18 +91,14 @@ async function emptyAll(): Promise<void> {
           <h2><Icon name="trash" /><span>回收站</span></h2>
           <div class="trash-actions">
             <el-button size="small" :disabled="!notes.trash.length" @click="restoreAll">全部还原</el-button>
-            <el-button size="small" type="danger" plain :disabled="!notes.trash.length" @click="emptyAll">
-              清空回收站
-            </el-button>
+            <el-button size="small" type="danger" plain :disabled="!notes.trash.length" @click="emptyAll"> 清空回收站 </el-button>
           </div>
         </div>
         <p class="hint" style="max-width: 62ch; margin: 0 0 20px">
           <template v-if="trashEnabled">
             删除的笔记会先放在这里，保留 {{ retentionDays }} 天后自动彻底删除（可在「设置 → 数据」里修改）。
           </template>
-          <template v-else>
-            当前设置为「永不保留」，删除的笔记不会进入回收站，而是直接彻底删除（可在「设置 → 数据」里修改）。
-          </template>
+          <template v-else> 当前设置为「永不保留」，删除的笔记不会进入回收站，而是直接彻底删除（可在「设置 → 数据」里修改）。 </template>
         </p>
 
         <div v-for="n in notes.trash" :key="n.id" class="note-card sm trash-card">
@@ -111,7 +107,7 @@ async function emptyAll(): Promise<void> {
               <span class="txt">{{ n.title || '无标题' }}</span>
               <span class="badge" :class="{ err: remainDays(n) <= 1 }">{{ remainLabel(n) }}</span>
             </div>
-            <div class="excerpt" :title="oneLine(n.text, 200)">{{ oneLine(n.text, 90) }}</div>
+            <div class="excerpt" :title="n.excerpt">{{ n.excerpt || '（空）' }}</div>
             <div class="meta">
               <span class="cat">{{ n.category }}</span>
               <span>删除于 {{ fmtDateTime(n.deletedAt) }}</span>

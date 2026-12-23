@@ -333,7 +333,9 @@
   background: transparent;
   color: var(--fg-secondary);
   cursor: pointer;
-  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
 }
 
 .icon-btn:hover {
@@ -474,7 +476,9 @@
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out),
+  transition:
+    color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
     background-color var(--dur-1) var(--ease-out);
 }
 
@@ -515,6 +519,39 @@
   max-height: 56vh;
   padding: 4px 2px;
   overflow-y: auto;
+}
+
+.organize-streaming {
+  color: var(--accent);
+}
+
+.organize-streaming::after {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
+  animation: organize-pulse 1s ease-in-out infinite;
+}
+
+@keyframes organize-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.organize-wait {
+  padding: 18px 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .organize-foot {

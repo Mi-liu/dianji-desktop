@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Note } from '@shared/types'
-import { oneLine, relTime } from '../utils/format'
+import type { NoteSummary } from '@shared/types'
+import { relTime } from '../utils/format'
 import Icon from './Icon.vue'
 
 const props = defineProps<{
-  note: Note
+  note: NoteSummary
   active: boolean
   checkable: boolean
   checked: boolean
@@ -19,7 +19,7 @@ const emit = defineEmits<{
   pin: []
 }>()
 
-const excerpt = computed(() => props.note.summary || oneLine(props.note.text, 120))
+const excerpt = computed(() => props.note.summary || props.note.excerpt || '')
 const tags = computed(() => (props.note.tags || []).slice(0, 2))
 </script>
 
@@ -33,14 +33,7 @@ const tags = computed(() => (props.note.tags || []).slice(0, 2))
     tabindex="-1"
     @click="emit('open')"
   >
-    <input
-      v-if="checkable"
-      class="check"
-      type="checkbox"
-      :checked="checked"
-      @click.stop
-      @change="emit('check')"
-    />
+    <input v-if="checkable" class="check" type="checkbox" :checked="checked" @click.stop @change="emit('check')" />
     <div class="body">
       <div class="title">
         <span class="txt">{{ note.title || '无标题' }}</span>
