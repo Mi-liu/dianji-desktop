@@ -32,7 +32,7 @@ const text = computed(() => {
     case 'downloaded':
       return `新版本 v${u.version} 已就绪`
     case 'not-available':
-      return '已是最新版本'
+      return u.message || '已是最新版本'
     case 'error':
       return failedDownload.value ? '下载失败' : '检查更新失败'
     case 'not-configured':
@@ -50,6 +50,11 @@ async function check(): Promise<void> {
 async function download(): Promise<void> {
   if (busy.value || !update.value?.version) return
   await settings.downloadUpdate()
+}
+
+async function ignore(): Promise<void> {
+  if (!available.value || !update.value?.version) return
+  await settings.ignoreUpdate()
 }
 
 function retry(): void {
@@ -73,8 +78,9 @@ function install(): void {
 
       <template v-else-if="available">
         <span class="mf-dot live" />
-        <span class="mf-text">{{ text }}</span>
+        <span class="mf-text" :title="`新版本 v${update?.version}`">{{ text }}</span>
         <button type="button" class="mf-btn primary" @click="download">下载更新</button>
+        <button type="button" class="mf-btn ghost" title="忽略此版本，不再自动提示" @click="ignore">忽略</button>
       </template>
 
       <template v-else-if="busy">
@@ -93,7 +99,7 @@ function install(): void {
 
       <template v-else-if="update?.state === 'not-available'">
         <span class="mf-dot ok" />
-        <span class="mf-text">{{ text }}</span>
+        <span class="mf-text" :title="update.message">{{ text }}</span>
         <button type="button" class="mf-btn" @click="check">重新检查</button>
       </template>
 

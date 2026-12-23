@@ -251,6 +251,14 @@ export const useSettingsStore = defineStore('settings', () => {
     update.value = await api.update.download()
   }
 
+  async function ignoreUpdate(): Promise<void> {
+    update.value = await api.update.ignore()
+  }
+
+  async function clearIgnoredUpdate(): Promise<void> {
+    data.value = await api.update.clearIgnored()
+  }
+
   return {
     data,
     presets,
@@ -279,5 +287,7 @@ export const useSettingsStore = defineStore('settings', () => {
     restartMcp,
     checkUpdate,
     downloadUpdate,
+    ignoreUpdate,
+    clearIgnoredUpdate,
   }
 })

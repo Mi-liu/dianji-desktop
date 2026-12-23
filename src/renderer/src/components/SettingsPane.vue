@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { AutoBackupStatus, Settings } from '@shared/types'
 import { useSettingsStore } from '../stores/settings'
@@ -38,6 +38,7 @@ const form = reactive<Settings>({
   mcpPort: 3777,
   mcpKey: '',
   autoUpdate: true,
+  ignoredUpdateVersion: '',
   autoBackup: true,
   autoBackupKeep: 7,
   windowBounds: null,
@@ -109,6 +110,25 @@ const updateBusy = computed(() => {
 const canDownload = computed(() => {
   const u = settings.update
   return !!u && !!u.version && (u.state === 'available' || u.state === 'error')
+})
+/** 发现新版本但尚未下载时允许忽略 */
+const canIgnore = computed(() => settings.update?.state === 'available' && !!settings.update?.version)
+const updateNotes = computed(() => settings.update?.notes || '')
+const updateReleaseUrl = computed(() => settings.update?.releaseUrl || '')
+
+/** 每 30 秒刷新一次「上次检查」相对时间 */
+const nowTick = ref(Date.now())
+let tickTimer: ReturnType<typeof setInterval> | null = null
+const lastCheckedText = computed(() => {
+  const ts = settings.update?.lastCheckedAt || 0
+  if (!ts) return ''
+  const diff = Math.max(0, nowTick.value - ts)
+  if (diff < 60000) return '刚刚'
+  const minutes = Math.floor(diff / 60000)
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 小时前`
+  return new Date(ts).toLocaleString()
 })
 
 function syncForm(): void {
@@ -217,6 +237,14 @@ async function refreshAutoStatus(): Promise<void> {
 
 onMounted(() => {
   void refreshAutoStatus()
+  tickTimer = setInterval(() => {
+    nowTick.value = Date.now()
+  }, 30000)
+})
+
+onUnmounted(() => {
+  if (tickTimer) clearInterval(tickTimer)
+  tickTimer = null
 })
 
 async function exportJson(): Promise<void> {
@@ -386,6 +414,21 @@ async function checkUpdate(): Promise<void> {
 
 async function startDownload(): Promise<void> {
   await settings.downloadUpdate()
+}
+
+async function ignoreUpdate(): Promise<void> {
+  await settings.ignoreUpdate()
+  ElMessage.info('已忽略该版本，不再自动提示')
+}
+
+async function clearIgnored(): Promise<void> {
+  await settings.clearIgnoredUpdate()
+  ElMessage.success('已取消忽略，可重新检查更新')
+}
+
+async function openReleaseNotes(): Promise<void> {
+  if (!updateReleaseUrl.value) return
+  await api.app.openExternal(updateReleaseUrl.value)
 }
 </script>
 
@@ -651,17 +694,39 @@ async function startDownload(): Promise<void> {
               <div class="setting-head">
                 <div class="setting-main">
                   <span class="setting-title">更新状态</span>
-                  <span class="setting-desc">{{ updateLabel || '当前未发起检查' }}</span>
+                  <span class="setting-desc">
+                    {{ updateLabel || '当前未发起检查' }}
+                    <template v-if="lastCheckedText"> · 上次检查：{{ lastCheckedText }}</template>
+                  </span>
                 </div>
                 <div class="setting-ctl">
                   <el-button size="small" :disabled="updateBusy" @click="checkUpdate">检查更新</el-button>
                   <el-button v-if="canDownload" size="small" type="primary" @click="startDownload">
                     {{ settings.update?.state === 'error' ? '重新下载' : '下载更新' }}
                   </el-button>
+                  <el-button v-if="canIgnore" size="small" text @click="ignoreUpdate">忽略此版本</el-button>
                   <el-button v-if="settings.update?.state === 'downloaded'" size="small" type="primary" @click="api.update.install()">
                     重启并安装
                   </el-button>
                 </div>
+              </div>
+              <div v-if="updateNotes || updateReleaseUrl" class="update-notes">
+                <div class="update-notes-head">
+                  <span class="update-notes-title">v{{ settings.update?.version }} 更新内容</span>
+                  <el-button v-if="updateReleaseUrl" size="small" text @click="openReleaseNotes">查看发布说明</el-button>
+                </div>
+                <pre v-if="updateNotes" class="update-notes-body">{{ updateNotes }}</pre>
+                <span v-else class="setting-desc">暂无更新说明，可点击「查看发布说明」到 GitHub Release 查看。</span>
+              </div>
+            </div>
+
+            <div v-if="settings.data?.ignoredUpdateVersion" class="setting-row">
+              <div class="setting-main">
+                <span class="setting-title">已忽略的版本</span>
+                <span class="setting-desc">v{{ settings.data.ignoredUpdateVersion }} 不再提示自动更新</span>
+              </div>
+              <div class="setting-ctl">
+                <el-button size="small" @click="clearIgnored">取消忽略</el-button>
               </div>
             </div>
           </div>

@@ -46,7 +46,7 @@ import { mcpConnectionInfo, mcpStatus, restartMcp, startMcp } from './mcp'
 import { registerGlobalShortcut } from './shortcuts'
 import { hideQuickWindow, showMainWindow } from './windows'
 import { EV, broadcast } from './events'
-import { checkForUpdates, downloadUpdate, installUpdate, updateStatus } from './updater'
+import { checkForUpdates, clearIgnoredUpdate, downloadUpdate, ignoreUpdate, installUpdate, updateStatus } from './updater'
 import { refreshTray } from './tray'
 
 /** 设置变更后需要立刻生效的副作用：主题、全局快捷键、开机自启、MCP、托盘文案 */
@@ -337,6 +337,8 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
   ipcMain.handle('mcp:info', () => mcpConnectionInfo())
   ipcMain.handle('update:check', () => checkForUpdates(true))
   ipcMain.handle('update:download', () => downloadUpdate())
+  ipcMain.handle('update:ignore', () => ignoreUpdate())
+  ipcMain.handle('update:clear-ignored', () => clearIgnoredUpdate())
   ipcMain.handle('update:status', () => updateStatus())
   ipcMain.handle('update:install', () => {
     installUpdate()

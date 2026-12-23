@@ -693,6 +693,43 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-di
   margin-left: auto;
 }
 
+/* 更新说明：标题行 + 可滚动的纯文本正文 */
+.update-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-faint);
+  border-radius: var(--r-md);
+  background: var(--bg-inset);
+}
+
+.update-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.update-notes-title {
+  color: var(--fg-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 19px;
+}
+
+.update-notes-body {
+  max-height: 180px;
+  margin: 0;
+  overflow: auto;
+  color: var(--fg-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 19px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .setting-inline-label {
   color: var(--fg-secondary);
   font-size: 13px;
