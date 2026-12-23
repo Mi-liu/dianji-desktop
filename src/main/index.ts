@@ -9,6 +9,10 @@ import { initUpdater } from './updater'
 import { stopMcp } from './mcp'
 import { loadSettings } from './settings'
 import { EV, broadcast } from './events'
+import { initLogger } from './logger'
+
+// 尽早接管 console：启动、迁移和异常日志都会落到 userData/logs/dianji.log，供诊断导出使用
+initLogger()
 
 // 通知、任务栏分组都靠这个 id，必须和 electron-builder 的 appId 一致
 app.setAppUserModelId('com.dianji.desktop')

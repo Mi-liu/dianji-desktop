@@ -1,12 +1,13 @@
 import { Notification, app, clipboard, ipcMain, nativeTheme, shell, type BrowserWindow } from 'electron'
 import path from 'node:path'
-import type { AppInfo, NoteDraft, NotePatch, Settings } from '../shared/types'
+import type { AppInfo, BulkUpdate, NoteDraft, NotePatch, Settings } from '../shared/types'
 import { dataDir, loadSettings, normalizeCategoryPath, resetSettings, saveSettings, settingsFile } from './settings'
 import { allNotes, getNote, reloadNotes } from './store'
 import { categoryPaths, categoryTree, collectTags, stats, tagStats } from './catalog'
 import {
   aiStatus,
   appendToNote,
+  bulkUpdateNotes,
   cancelOrganizeAll,
   createNote,
   emptyTrash,
@@ -31,6 +32,7 @@ import { searchLocal } from './search'
 import { exportMarkdownInteractive } from './export'
 import { confirmImport, pickImport } from './import'
 import { backupInteractive, restoreBackupInteractive } from './backup'
+import { exportDiagnosticsInteractive } from './diagnostics'
 import { deleteCategory, deleteTag, renameCategory, renameTag } from './taxonomy'
 import { asrReady, transcribe } from './asr'
 import { mcpConnectionInfo, mcpStatus, restartMcp, startMcp } from './mcp'
@@ -158,6 +160,11 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
   ipcMain.handle('notes:organize-status', () => organizeStatus())
   ipcMain.handle('notes:append', (_e, id: string, text: string) => appendToNote(String(id || ''), String(text || '')))
   ipcMain.handle('notes:merge', (_e, ids: string[]) => mergeNotes(ids || []))
+  ipcMain.handle('notes:bulk-update', (_e, input: BulkUpdate) => {
+    const r = bulkUpdateNotes(input || ({} as BulkUpdate))
+    if (r.updated) refreshTray()
+    return r
+  })
   ipcMain.handle('notes:remove', (_e, id: string) => {
     const r = removeNote(String(id || ''))
     refreshTray()
@@ -262,6 +269,9 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     refreshTray()
     return r
   })
+
+  /* ---------------- 诊断信息 ---------------- */
+  ipcMain.handle('diagnostics:export', () => exportDiagnosticsInteractive(getWin()))
 
   /* ---------------- 语音 ---------------- */
   ipcMain.handle('asr:ready', () => asrReady())

@@ -1,7 +1,8 @@
-import type { AiStatus, Note, NoteDraft, NotePatch, OrganizeAllResult, OrganizeBatchProgress } from '../shared/types'
+import type { AiStatus, BulkUpdate, BulkUpdateResult, Note, NoteDraft, NotePatch, OrganizeAllResult, OrganizeBatchProgress } from '../shared/types'
 import { allNotes, deleteNoteFile, getNote, getNoteAny, putNote, trashedNotes } from './store'
 import { loadSettings, normalizeCategoryPath } from './settings'
 import { fmtDateTime, deriveTitle, guessKeywords, normalizeTags, stripTitleCategoryPrefix, uniqList } from './text'
+import { cleanTag } from '../shared/taxonomy'
 import { classify, organizeText, aiConfigured, ORGANIZE_MAX_CHARS } from './ai'
 import { broadcast, EV } from './events'
 
@@ -171,6 +172,65 @@ export function updateNote(id: string, patch: NotePatch): Note {
   const saved = putNote(next)
   emitNote(saved, 'updated')
   return saved
+}
+
+/**
+ * 批量编辑选中的笔记：改分类、追加标签、移除标签（可同时生效）。
+ * - 只更新真正发生变化的笔记，未变化的计为 skipped，不修改 updatedAt
+ * - 完成后广播一次 notesReloaded，避免逐条事件刷屏
+ */
+export function bulkUpdateNotes(input: BulkUpdate): BulkUpdateResult {
+  const ids = uniqList(Array.isArray(input?.ids) ? input.ids : [])
+  if (!ids.length) return { ok: false, updated: 0, skipped: 0, error: '请先勾选要修改的笔记' }
+  const hasCategory = input?.category !== undefined && input?.category !== null
+  const category = hasCategory ? normalizeCategoryPath(input.category) : ''
+  const addTags = normalizeTags(
+    (Array.isArray(input?.addTags) ? input.addTags : []).map((t) => cleanTag(t)).filter(Boolean),
+    50
+  )
+  const removeSet = new Set(
+    (Array.isArray(input?.removeTags) ? input.removeTags : [])
+      .map((t) => cleanTag(t).toLowerCase())
+      .filter(Boolean)
+  )
+  if (!hasCategory && !addTags.length && !removeSet.size) {
+    return { ok: false, updated: 0, skipped: 0, error: '没有要修改的内容' }
+  }
+
+  let updated = 0
+  let skipped = 0
+  for (const id of ids) {
+    const doc = getNote(id)
+    if (!doc) {
+      skipped++
+      continue
+    }
+    const prevTags = Array.isArray(doc.tags) ? doc.tags : []
+    let tags = [...prevTags]
+    if (removeSet.size) tags = tags.filter((t) => !removeSet.has(String(t).toLowerCase()))
+    for (const t of addTags) {
+      if (!tags.some((x) => String(x).toLowerCase() === t.toLowerCase())) tags.push(t)
+    }
+    tags = normalizeTags(tags)
+    const nextCategory = hasCategory ? category || '未分类' : doc.category
+    const changed = nextCategory !== doc.category || tags.length !== prevTags.length || tags.some((t, i) => t !== prevTags[i])
+    if (!changed) {
+      skipped++
+      continue
+    }
+    const now = Date.now()
+    putNote({
+      ...doc,
+      category: nextCategory,
+      tags,
+      updatedAt: Math.max(now, (Number(doc.updatedAt) || 0) + 1),
+    })
+    updated++
+  }
+  if (updated) broadcast(EV.notesReloaded, { total: allNotes().length })
+  return updated
+    ? { ok: true, updated, skipped }
+    : { ok: false, updated: 0, skipped, error: '所选笔记没有需要修改的变化' }
 }
 
 /**

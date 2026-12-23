@@ -312,6 +312,34 @@ export interface CategoryRemoveResult extends TaxonomyResult {
   movedTo: string
 }
 
+/** 批量编辑：改分类 / 加标签 / 移除标签（只应用传入的字段） */
+export interface BulkUpdate {
+  ids: string[]
+  /** 目标分类路径（省略表示不改分类） */
+  category?: string
+  /** 追加的标签（已有同名标签自动去重） */
+  addTags?: string[]
+  /** 移除的标签（忽略大小写） */
+  removeTags?: string[]
+}
+
+export interface BulkUpdateResult {
+  ok: boolean
+  /** 实际发生变化的笔记数 */
+  updated: number
+  /** 不存在或无需改动的笔记数 */
+  skipped: number
+  error?: string
+}
+
+/** 导出诊断信息的结果 */
+export interface DiagnosticsResult {
+  ok: boolean
+  canceled?: boolean
+  path?: string
+  error?: string
+}
+
 /** 一键备份结果 */
 export interface BackupResult {
   ok: boolean

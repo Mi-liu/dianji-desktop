@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { ElMessage } from 'element-plus'
-import type { Note, NoteDraft, NotePatch, OrganizeBatchProgress } from '@shared/types'
+import type { BulkUpdate, Note, NoteDraft, NotePatch, OrganizeBatchProgress } from '@shared/types'
 import { api } from '../api'
 import { buildTree, inCategory } from '../utils/tree'
 import { useSettingsStore } from './settings'
@@ -270,6 +270,45 @@ export const useNotesStore = defineStore('notes', () => {
     const r = await api.notes.remove(id)
     if (r.ok) removeIds([id])
     else ElMessage.error(r.error || '删除失败')
+  }
+
+  /** 批量编辑勾选的笔记：改分类 / 加标签 / 移除标签 */
+  async function bulkUpdate(input: BulkUpdate): Promise<boolean> {
+    try {
+      const r = await api.notes.bulkUpdate(input)
+      if (!r.ok) {
+        ElMessage.warning(r.error || '没有需要修改的笔记')
+        return false
+      }
+      await load()
+      checked.value = []
+      batchMode.value = false
+      const extra = r.skipped ? `，跳过 ${r.skipped} 条` : ''
+      ElMessage.success(`已更新 ${r.updated} 条笔记${extra}`)
+      return true
+    } catch (e) {
+      ElMessage.error(String((e as Error)?.message || e))
+      return false
+    }
+  }
+
+  /** 批量用 AI 重新归类选中的笔记（逐条执行，失败的标记为异常供之后重试） */
+  async function bulkReclassify(ids: string[]): Promise<{ done: number; failed: number }> {
+    let done = 0
+    let failed = 0
+    for (const id of ids) {
+      try {
+        const note = await api.notes.reclassify(id)
+        if (note) upsert(note)
+        done++
+      } catch (e) {
+        failed++
+        const msg = String((e as Error)?.message || e)
+        const note = await api.notes.markAiFailed(id, msg).catch(() => null)
+        if (note) upsert(note)
+      }
+    }
+    return { done, failed }
   }
 
   async function removeChecked(): Promise<number> {
@@ -593,6 +632,8 @@ export const useNotesStore = defineStore('notes', () => {
     append,
     merge,
     remove,
+    bulkUpdate,
+    bulkReclassify,
     removeChecked,
     restore,
     restoreAll,

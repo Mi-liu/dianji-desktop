@@ -3,8 +3,11 @@ import type {
   AiTestResult,
   AppInfo,
   BackupResult,
+  BulkUpdate,
+  BulkUpdateResult,
   CategoryNode,
   CategoryRemoveResult,
+  DiagnosticsResult,
   ExportResult,
   ImportResult,
   ImportScanResult,
@@ -73,6 +76,8 @@ export interface NotebookApi {
     purgeMany(ids: string[]): Promise<{ ok: boolean; purged: string[]; failed: Array<{ id: string; error: string }> }>
     /** 清空回收站 */
     emptyTrash(): Promise<{ ok: boolean; purged: number }>
+    /** 批量改分类 / 加标签 / 移除标签 */
+    bulkUpdate(input: BulkUpdate): Promise<BulkUpdateResult>
     markAiFailed(id: string, message: string): Promise<Note>
     aiStatus(): Promise<AiStatus>
     stats(): Promise<Stats & { tags: TagCount[] }>
@@ -114,6 +119,10 @@ export interface NotebookApi {
   backup: {
     create(): Promise<BackupResult>
     restore(): Promise<RestoreResult>
+  }
+  /** 导出诊断信息（版本、日志、脱敏配置摘要，不含任何密钥） */
+  diagnostics: {
+    export(): Promise<DiagnosticsResult>
   }
   asr: {
     ready(): Promise<boolean>

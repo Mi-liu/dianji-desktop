@@ -1,0 +1,162 @@
+/* ============================ 首次使用引导卡片 ============================ */
+
+.onboard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 8px 2px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-inset);
+}
+
+.onboard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.onboard-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--fg);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.onboard-title strong {
+  font-weight: 600;
+}
+
+.onboard-count {
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--bg-active);
+  color: var(--fg-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 17px;
+}
+
+.onboard-skip {
+  flex: none;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+
+.onboard-skip:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.onboard-skip:focus-visible,
+.onboard-act:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+.onboard-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.onboard-step {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--bg-panel);
+  color: var(--fg-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.onboard-step.done {
+  color: var(--muted);
+}
+
+.onboard-dot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.onboard-step.done .onboard-dot {
+  border-color: var(--ok-line);
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+
+.onboard-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.onboard-step.done .onboard-label {
+  text-decoration: line-through;
+  text-decoration-color: var(--line-strong);
+}
+
+.onboard-act {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), opacity var(--dur-1);
+}
+
+.onboard-act:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.onboard-act:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.onboard-tip {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 16px;
+}

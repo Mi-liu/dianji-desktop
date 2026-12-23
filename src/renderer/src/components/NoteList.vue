@@ -7,6 +7,7 @@ import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import { useVoice } from '../composables/useVoice'
 import NoteCard from './NoteCard.vue'
+import OnboardingCard from './OnboardingCard.vue'
 import Icon from './Icon.vue'
 
 const notes = useNotesStore()
@@ -287,7 +288,7 @@ async function mergeChecked(): Promise<void> {
             type="button"
             class="tool-btn"
             :class="{ on: notes.batchMode }"
-            title="开启批量勾选（合并 / 删除）"
+            title="开启批量勾选（合并 / 删除 / 批量编辑）"
             aria-label="批量选择"
             @click="notes.toggleBatch"
           >
@@ -334,6 +335,15 @@ async function mergeChecked(): Promise<void> {
           <span>全选</span>
         </label>
         <span class="grow">已选 {{ notes.checked.length }} 条</span>
+        <button
+          type="button"
+          class="mini-toggle"
+          :disabled="!notes.checked.length"
+          title="批量改分类、加标签或移除标签"
+          @click="ui.openBulkDialog()"
+        >
+          批量编辑
+        </button>
         <button type="button" class="mini-toggle" :disabled="notes.checked.length < 2" @click="mergeChecked">合并所选</button>
         <button type="button" class="mini-toggle" :disabled="!notes.checked.length" @click="deleteChecked">删除所选</button>
         <button type="button" class="mini-toggle" @click="notes.toggleBatch">取消</button>
@@ -349,6 +359,8 @@ async function mergeChecked(): Promise<void> {
     </div>
 
     <div ref="scrollEl" class="mid-scroll" @scroll="onScroll">
+      <OnboardingCard />
+
       <div v-if="hasScope" class="list-scope" :title="notes.scopeLabel">
         <span class="scope-text">{{ notes.scopeLabel }}</span>
         <button type="button" class="q-clear" title="清除筛选" aria-label="清除当前筛选" @click="clearScope">
