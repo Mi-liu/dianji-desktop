@@ -213,6 +213,18 @@ async function mergeChecked(): Promise<void> {
         <button v-if="notes.query" type="button" class="q-clear" title="清空" aria-label="清空搜索" @click="clearQuery">
           <Icon name="x" :size="14" />
         </button>
+        <button
+          type="button"
+          class="search-voice"
+          :class="{ on: voice.recording }"
+          :disabled="!voice.ready"
+          :title="voice.ready ? (voice.recording ? '正在录音，点击结束并搜索' : '语音口述搜索') : '语音转写未启用（设置 → 语音转写）'"
+          :aria-label="voice.recording ? '结束语音搜索' : '语音搜索'"
+          :aria-pressed="voice.recording"
+          @click="searchByVoice"
+        >
+          <Icon name="mic" :size="15" />
+        </button>
       </div>
 
       <div class="mid-sub">
@@ -238,17 +250,6 @@ async function mergeChecked(): Promise<void> {
           >
             <Icon name="type" :size="14" />
             <span>字面</span>
-          </button>
-          <button
-            type="button"
-            class="seg-btn"
-            :disabled="!voice.ready"
-            :title="voice.ready ? '语音口述搜索' : '语音转写未启用（设置 → 语音转写）'"
-            aria-label="语音搜索"
-            @click="searchByVoice"
-          >
-            <Icon name="mic" :size="14" />
-            <span>语音</span>
           </button>
         </div>
 

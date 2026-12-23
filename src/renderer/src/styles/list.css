@@ -86,6 +86,42 @@
   outline-offset: 0;
 }
 
+/* 搜索框内的语音入口：图标按钮，不占用下方模式/工具行宽度 */
+.search-voice {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+
+.search-voice:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.search-voice.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.search-voice:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.search-voice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
 /* 第二行：左分段控 / 右工具图标组 */
 .mid-sub {
   display: flex;
