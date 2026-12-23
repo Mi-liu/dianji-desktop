@@ -47,10 +47,12 @@ npm run pack:win     # 本地打包 Windows 安装包
 
 ## 发布流程（维护者）
 
+发版级别按上一个发布标签以来的实际代码改动选择：纯修复/优化 → `patch`；新增兼容功能 → `minor`；破坏性变更 → `major`。AI 助手被要求构建/发布新版本、但用户未指定具体版本号或大小更新时，也按此规则先读取改动再定级（详见 [docs/开发须知.md](docs/开发须知.md) 第 8 节）。
+
 ```bash
-# 1) 从最新 main 切分支，只更新版本号（package.json + package-lock.json）并提 PR
+# 1) 从最新 main 切分支，按上面的级别三选一升版本号（package.json + package-lock.json）并提 PR
 git checkout -b chore/release-vX.Y.Z
-npm version patch --no-git-tag-version   # 或 minor / major
+npm version patch --no-git-tag-version   # 按变更类型三选一：patch / minor / major
 git commit -am "chore: 发布 vX.Y.Z"
 git push -u origin chore/release-vX.Y.Z  # 然后开 PR，等 CI 通过后 Squash 合并
 

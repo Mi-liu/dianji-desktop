@@ -7,7 +7,7 @@
 **典记（dianji-desktop）**：面向 Windows 10/11（x64）的本地优先 Electron 记事本。随手记 → 用户自己配置的模型服务自动归类、生成标题/摘要/标签 → AI 检索或关键词找回。数据全部在本机（`%APPDATA%\dianji-desktop`），无自建后端。
 
 - 技术栈：Electron 45 + electron-vite 6 + Vue 3 + TypeScript + Pinia + Element Plus + md-editor-v3 + electron-updater；测试用 Vitest 5；Node >= 22
-- 版本号以 `package.json` 为准（2026-12-23 为 `1.0.4`，最新发布见 GitHub Releases）
+- 版本号以 `package.json` 为准（2026-12-23 为 `1.0.5`，最新发布见 GitHub Releases）
 - 目录：`src/main`（全部业务，主进程）、`src/preload`（contextBridge）、`src/renderer`（Vue 3，主窗口 + 速记浮窗）、`src/shared`（类型与 IPC 契约）、`tests/`、`docs/`
 
 ## 常用命令
@@ -31,8 +31,18 @@ CI（`.github/workflows/ci.yml`）在 PR / push main 时跑 `npm run build` + `n
 3. **面向用户的文案用简体中文**；沿用现有目录结构与命名；纯逻辑优先拆成可单测的函数并补测试。
 4. **不提交密钥、真实笔记、用户/客户敏感数据**；示例和测试数据必须脱敏。
 5. **新增/修改 IPC 同步四处**：`src/shared/types.ts`、`src/shared/api.ts`、`src/preload/index.ts`、`src/main/ipc.ts`。渲染层只通过 `src/renderer/src/api.ts` 调 `window.api`（它负责 JSON 净化，避免 reactive Proxy 报 `An object could not be cloned`）。
-6. **发版只走标签流程**：PR 升版本号（`npm version patch --no-git-tag-version`）→ 合并 main → 在该提交上打 `vX.Y.Z` 标签并推送 → 等 Release 工作流转完 → 核对草稿资产后人工 Publish 为 Latest。详见 `docs/开发须知.md` 第 8 节。不要改回 `electron-builder --publish always`（会生成重复 Draft）。
+6. **发版只走标签流程**：PR 升版本号（按下方「版本号规则」选 `patch` / `minor` / `major`，执行 `npm version <级别> --no-git-tag-version`）→ 合并 main → 在该提交上打 `vX.Y.Z` 标签并推送 → 等 Release 工作流转完 → 核对草稿资产后人工 Publish 为 Latest。详见 `docs/开发须知.md` 第 8 节。不要改回 `electron-builder --publish always`（会生成重复 Draft）。
 7. **维护文档**：发现文档与代码不一致以代码为准，并在当次改动中顺手更新本文件或 `docs/开发须知.md`。
+
+## 版本号规则（AI 助手必读）
+
+当用户只说「构建/发布新版本」，没有给出具体版本号，也没有说明大更新/小更新时，**不要默认只升 patch**：先读取上一个发布标签到当前 `main` 的实际代码改动（`git log --oneline "$(git describe --tags --abbrev=0)..HEAD"`，必要时配合 `git diff --stat`），判断变更类型后再升版本：
+
+- **patch**（`x.y.Z`）：纯修复、性能/稳定性优化、文案/样式/交互微调、依赖小升级等，不新增功能且兼容旧数据。
+- **minor**（`x.Y.0`）：新增向后兼容的用户可见功能或能力（可同时含修复）；例如当前 `1.0.x` 的下一个功能版是 `v1.1.0`。
+- **major**（`X.0.0`）：破坏性/不兼容变更，如数据/配置/存储格式不可逆迁移、IPC 或协议破坏性调整、移除既有能力、最低系统要求变化。
+
+按「上一发布标签 → 本次发版」的全部提交判断，不只看最后一笔；混合变更按最高级别定级。用户明确指定版本号或大/小更新时，以用户要求为准。发版后在最终回复中写明新版本号与定级依据。
 
 ## 本机环境与常见坑
 
@@ -50,10 +60,10 @@ CI（`.github/workflows/ci.yml`）在 PR / push main 时跑 `npm run build` + `n
 ## 发布速查
 
 ```powershell
-# 1) 从最新 main 升版本号并开 PR
+# 1) 从最新 main 切分支；按「版本号规则」把 patch 换成 patch / minor / major 后升版本号并开 PR
 git checkout main; git pull --ff-only
 git checkout -b chore/release-vX.Y.Z
-npm version patch --no-git-tag-version
+npm version patch --no-git-tag-version   # 按变更类型三选一：patch / minor / major
 git commit -am "chore: 发布 vX.Y.Z"; git push -u origin chore/release-vX.Y.Z
 gh pr create --base main --title "chore: 发布 vX.Y.Z"
 # 2) CI 通过、Squash 合并后，在合并后的 main 提交上打标签
