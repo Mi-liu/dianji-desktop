@@ -52,7 +52,7 @@
   "devDependencies": {
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
-    "@types/adm-zip": "^0.5.8",
+    "@types/adm-zip": "^0.6.0",
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.2",
     "electron": "^45.8.2",
@@ -61,14 +61,14 @@
     "element-plus": "^2.14.10",
     "highlight.js": "^11.13.0",
     "katex": "^0.19.1",
-    "md-editor-v3": "^7.1.2",
+    "md-editor-v3": "^7.2.0",
     "pinia": "^4.1.1",
     "prettier": "^3.10.3",
     "screenfull": "^6.0.2",
     "typescript": "^5.9.3",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "vue": "^3.5.48",
-    "vue-tsc": "^3.4.3"
+    "vue-tsc": "^3.4.4"
   }
 }
