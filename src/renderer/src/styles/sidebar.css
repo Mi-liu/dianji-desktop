@@ -259,6 +259,21 @@
   transition: transform 140ms var(--ease-out);
 }
 
+/* 展开/收起热区：比 16px 图标略宽、占满行高，便于鼠标点击（按钮本身仍负责选中分类） */
+.cat-item .caret-hit {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 32px;
+  margin: 0 -4px;
+  cursor: pointer;
+}
+
+.cat-item .caret-hit:hover .caret {
+  color: var(--fg);
+}
+
 .cat-item .caret.open {
   transform: rotate(90deg);
 }

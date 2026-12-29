@@ -42,11 +42,9 @@ function onKeydown(e: KeyboardEvent, node: CategoryNode): void {
         @click="emit('pick', node.path)"
         @keydown="onKeydown($event, node)"
       >
-        <Icon
-          v-if="node.children.length"
-          name="chevron-right"
-          :class="['caret', { open: expanded(node) }]"
-        />
+        <span v-if="node.children.length" class="caret-hit" aria-hidden="true" @click.stop="emit('toggle', node.path)">
+          <Icon name="chevron-right" :class="['caret', { open: expanded(node) }]" />
+        </span>
         <span v-else class="caret" />
         <span class="nm">{{ node.name }}</span>
         <span class="n">{{ node.total }}</span>
