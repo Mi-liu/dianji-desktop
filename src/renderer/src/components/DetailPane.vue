@@ -27,6 +27,18 @@ const trashEnabled = computed(() => retentionDays.value > 0)
 const appendText = ref('')
 const appending = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)
+/** 正在单独整理的笔记 id；只对当前这条显示忙碌态 */
+const organizingId = ref<string | null>(null)
+const organizing = computed(() => organizingId.value === props.note.id)
+const organizeDisabled = computed(
+  () => Boolean(organizingId.value) || Boolean(notes.organizeProgress?.running) || Boolean(props.note.aiPending),
+)
+const organizeTitle = computed(() => {
+  if (props.note.aiPending) return '归类完成后才能整理正文'
+  if (organizing.value) return '正在用 AI 整理正文…'
+  if (notes.organizeProgress?.running) return '批量整理正在进行中，稍后再单独整理'
+  return 'AI 整理正文（直接覆盖当前内容，不保留原文）'
+})
 
 const crumbs = computed(() => String(props.note.category || '').split('/').filter(Boolean))
 /** ≥6 级折叠成「全部 / … / 末两级」，避免撑破 28px 的顶部条 */
@@ -64,6 +76,26 @@ async function open(url: string): Promise<void> {
 
 async function doReclassify(): Promise<void> {
   await notes.reclassify(props.note.id)
+}
+
+async function doOrganize(): Promise<void> {
+  const id = props.note.id
+  if (organizeDisabled.value) return
+  try {
+    await ElMessageBox.confirm(
+      '将调用 AI 把这条笔记的正文整理成更易读的 Markdown。整理结果会直接覆盖当前正文，不保留原始笔记；标题、分类和标签不变。',
+      'AI 整理正文',
+      { type: 'info', confirmButtonText: '开始整理', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  organizingId.value = id
+  try {
+    await notes.organizeNote(id)
+  } finally {
+    if (organizingId.value === id) organizingId.value = null
+  }
 }
 
 async function doTogglePin(): Promise<void> {
@@ -175,6 +207,18 @@ function onAppendKey(e: KeyboardEvent): void {
             @click="doReclassify"
           >
             <Icon name="refresh-cw" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            :class="{ on: organizing }"
+            :disabled="organizeDisabled"
+            :title="organizeTitle"
+            :aria-label="organizing ? '正在用 AI 整理正文' : 'AI 整理正文'"
+            :aria-busy="organizing"
+            @click="doOrganize"
+          >
+            <Icon name="sparkles" />
           </button>
           <button
             type="button"

@@ -229,16 +229,35 @@ export interface OrganizeResult {
   changed: boolean
 }
 
+/** 批量整理里失败的一条笔记：保留标题与原因，支持只重试失败项 */
+export interface OrganizeFailedItem {
+  id: string
+  title: string
+  error: string
+}
+
+/** 批量整理全部笔记的选项 */
+export interface OrganizeAllOptions {
+  /** 连同已经整理过的笔记一起重新整理（以当前正文为输入） */
+  includeOrganized?: boolean
+  /** 只重试上一轮失败的笔记 */
+  retryFailed?: boolean
+}
+
 /** 批量整理全部笔记的进度（主进程 → 渲染层广播） */
 export interface OrganizeBatchProgress {
   running: boolean
   /** 本轮已结束（含手动停止） */
   finished: boolean
+  /** 本轮是否在重试上一轮的失败项 */
+  retryingFailed: boolean
   total: number
   done: number
   organized: number
   skipped: number
   failed: number
+  /** 本轮失败的笔记（按失败顺序）；失败项单独整理成功后也会从这里移除 */
+  failedItems: OrganizeFailedItem[]
   /** 正在处理的那条标题 */
   currentTitle: string
   /** 最近一次失败原因 */
@@ -248,6 +267,15 @@ export interface OrganizeBatchProgress {
 export interface OrganizeAllResult {
   ok: boolean
   error?: string
+}
+
+/** 详情页单条「AI 整理正文」的结果；真正的接口/配置错误走异常提示 */
+export interface OrganizeNoteResult {
+  ok: boolean
+  /** 正文是否已更新（false 表示无需调整、期间被改动或已删除） */
+  changed: boolean
+  note: Note | null
+  message: string
 }
 
 export interface AiTestResult {

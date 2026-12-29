@@ -20,8 +20,10 @@ import type {
   NoteDraft,
   NotePatch,
   NoteSummary,
+  OrganizeAllOptions,
   OrganizeAllResult,
   OrganizeBatchProgress,
+  OrganizeNoteResult,
   OrganizeResult,
   ProviderPreset,
   RestoreResult,
@@ -69,7 +71,9 @@ export interface NotebookApi {
     create(draft: NoteDraft): Promise<Note>
     update(id: string, patch: NotePatch): Promise<Note>
     reclassify(id: string): Promise<Note | null>
-    organizeAll(opts?: { includeOrganized?: boolean }): Promise<OrganizeAllResult>
+    /** 只整理这一条笔记的正文：直接覆盖正文并标记 aiOrganized，不改归类元数据 */
+    organizeNote(id: string): Promise<OrganizeNoteResult>
+    organizeAll(opts?: OrganizeAllOptions): Promise<OrganizeAllResult>
     cancelOrganize(): Promise<{ ok: boolean }>
     organizeStatus(): Promise<OrganizeBatchProgress | null>
     append(id: string, text: string): Promise<{ ok: true; note: Note; ai: boolean }>

@@ -1,7 +1,16 @@
 import { computed, ref, watch } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { ElMessage } from 'element-plus'
-import type { BulkUpdate, Note, NoteDraft, NotePatch, NoteSummary, OrganizeBatchProgress } from '@shared/types'
+import type {
+  BulkUpdate,
+  Note,
+  NoteDraft,
+  NotePatch,
+  NoteSummary,
+  OrganizeAllOptions,
+  OrganizeBatchProgress,
+  OrganizeNoteResult,
+} from '@shared/types'
 import { api } from '../api'
 import { buildTree, inCategory } from '../utils/tree'
 import { useSettingsStore } from './settings'
@@ -276,13 +285,41 @@ export const useNotesStore = defineStore('notes', () => {
     }
   }
 
-  /** 批量用 AI 整理所有笔记正文（进度通过事件回写 organizeProgress） */
-  async function organizeAll(includeOrganized = false): Promise<void> {
+  /** 启动批量整理（进度通过事件回写 organizeProgress） */
+  async function startOrganize(opts: OrganizeAllOptions = {}): Promise<void> {
     try {
-      const r = await api.notes.organizeAll({ includeOrganized })
+      const r = await api.notes.organizeAll(opts)
       if (!r.ok) ElMessage.warning(r.error || '无法开始整理')
     } catch (e) {
       ElMessage.error(String((e as Error)?.message || e))
+    }
+  }
+
+  /** 批量用 AI 整理所有笔记正文 */
+  async function organizeAll(includeOrganized = false): Promise<void> {
+    await startOrganize({ includeOrganized })
+  }
+
+  /** 只重试上一轮整理失败的笔记 */
+  async function retryFailedOrganize(): Promise<void> {
+    await startOrganize({ retryFailed: true })
+  }
+
+  /** 用 AI 整理单条笔记正文（详情页按钮）：直接覆盖正文，不保留原文 */
+  async function organizeNote(id: string): Promise<OrganizeNoteResult | null> {
+    const close = ElMessage({ message: '正在用 AI 整理正文…', type: 'info', duration: 0 })
+    try {
+      const r = await api.notes.organizeNote(id)
+      if (r.note) upsert(r.note)
+      close.close()
+      if (!r.ok) ElMessage.warning(r.message || '没有整理这条笔记')
+      else if (r.changed) ElMessage.success(r.message || 'AI 整理完成')
+      else ElMessage.info(r.message || '正文无需调整，未做改动')
+      return r
+    } catch (e) {
+      close.close()
+      ElMessage.error(String((e as Error)?.message || e))
+      return null
     }
   }
 
@@ -622,8 +659,9 @@ export const useNotesStore = defineStore('notes', () => {
       const wasRunning = Boolean(organizeProgress.value?.running)
       organizeProgress.value = p
       if (p.finished && wasRunning) {
-        if (p.failed) ElMessage.warning(`整理结束：整理 ${p.organized} 条，跳过 ${p.skipped} 条，失败 ${p.failed} 条`)
-        else ElMessage.success(`整理完成：整理 ${p.organized} 条，跳过 ${p.skipped} 条`)
+        const prefix = p.retryingFailed ? '重试' : '整理'
+        if (p.failed) ElMessage.warning(`${prefix}结束：整理 ${p.organized} 条，跳过 ${p.skipped} 条，失败 ${p.failed} 条，可重试失败项`)
+        else ElMessage.success(`${prefix}完成：整理 ${p.organized} 条，跳过 ${p.skipped} 条`)
       }
     })
     // 重新打开窗口时恢复正在跑（或刚跑完）的批量整理进度
@@ -681,6 +719,8 @@ export const useNotesStore = defineStore('notes', () => {
     setSortBy,
     reclassify,
     organizeAll,
+    retryFailedOrganize,
+    organizeNote,
     cancelOrganize,
     append,
     merge,

@@ -26,6 +26,7 @@ const organizePct = computed(() => {
   if (!p || !p.total) return 0
   return Math.min(100, Math.round((p.done / p.total) * 100))
 })
+const organizeFailedItems = computed(() => organizeProgress.value?.failedItems || [])
 
 function organizeTargets(): number {
   return notes.all.filter((n) => !n.aiPending && (includeOrganized.value || !n.aiOrganized)).length
@@ -53,6 +54,10 @@ async function organizeAll(): Promise<void> {
 async function cancelOrganize(): Promise<void> {
   await notes.cancelOrganize()
   ElMessage.info('已请求停止，当前这条完成后结束')
+}
+
+async function retryFailedOrganize(): Promise<void> {
+  await notes.retryFailedOrganize()
 }
 
 async function retryAll(): Promise<void> {
@@ -129,17 +134,42 @@ async function remove(note: NoteSummary): Promise<void> {
             <el-progress :percentage="organizePct" :stroke-width="6" :show-text="false" />
             <div class="organize-all-line">
               <span v-if="organizeProgress.running">
-                正在整理 {{ organizeProgress.done + 1 }} / {{ organizeProgress.total }} · {{ organizeProgress.currentTitle || '…' }}
+                {{ organizeProgress.retryingFailed ? '正在重试失败项' : '正在整理' }} {{ organizeProgress.done + 1 }} /
+                {{ organizeProgress.total }} · {{ organizeProgress.currentTitle || '…' }}
               </span>
               <span v-else>
-                本轮结束（{{ organizeProgress.done }} / {{ organizeProgress.total }}）：整理 {{ organizeProgress.organized }} 条，跳过
-                {{ organizeProgress.skipped }} 条，失败 {{ organizeProgress.failed }} 条
+                {{ organizeProgress.retryingFailed ? '重试结束' : '本轮结束' }}（{{ organizeProgress.done }} /
+                {{ organizeProgress.total }}）：整理 {{ organizeProgress.organized }} 条，跳过 {{ organizeProgress.skipped }} 条，失败
+                {{ organizeProgress.failed }} 条
               </span>
               <span class="organize-all-counts">
                 成功 {{ organizeProgress.organized }} · 跳过 {{ organizeProgress.skipped }} · 失败 {{ organizeProgress.failed }}
               </span>
             </div>
-            <div v-if="organizeProgress.lastError" class="organize-all-err">最近错误：{{ organizeProgress.lastError }}</div>
+            <div v-if="organizeFailedItems.length" class="organize-all-failed">
+              <div class="organize-all-failed-head">
+                <span>以下 {{ organizeFailedItems.length }} 条整理失败，可以只重试失败项（不会动已成功或跳过的笔记）：</span>
+                <el-button
+                  size="small"
+                  plain
+                  :loading="organizeProgress.running"
+                  :disabled="organizeProgress.running"
+                  @click="retryFailedOrganize"
+                >
+                  <Icon name="refresh-cw" />
+                  <span>重试失败项</span>
+                </el-button>
+              </div>
+              <ul class="organize-all-failed-list">
+                <li v-for="item in organizeFailedItems" :key="item.id">
+                  <button type="button" class="organize-all-failed-title" :title="`打开《${item.title}》`" @click="notes.select(item.id)">
+                    {{ item.title }}
+                  </button>
+                  <span class="organize-all-failed-err">{{ item.error }}</span>
+                </li>
+              </ul>
+            </div>
+            <div v-else-if="organizeProgress.lastError" class="organize-all-err">最近错误：{{ organizeProgress.lastError }}</div>
           </div>
         </div>
 
