@@ -18,8 +18,8 @@ const trashEnabled = computed(() => retentionDays.value > 0)
 const retrying = ref(false)
 const includeOrganized = ref(false)
 
-/** 已整理过（有原始录入留底）的笔记数 */
-const organizedCount = computed(() => notes.all.filter((n) => n.hasRawText).length)
+/** 已被 AI 整理过正文的笔记数 */
+const organizedCount = computed(() => notes.all.filter((n) => n.aiOrganized).length)
 const organizeProgress = computed(() => notes.organizeProgress)
 const organizePct = computed(() => {
   const p = organizeProgress.value
@@ -28,7 +28,7 @@ const organizePct = computed(() => {
 })
 
 function organizeTargets(): number {
-  return notes.all.filter((n) => !n.aiPending && (includeOrganized.value || !n.hasRawText)).length
+  return notes.all.filter((n) => !n.aiPending && (includeOrganized.value || !n.aiOrganized)).length
 }
 
 async function organizeAll(): Promise<void> {
@@ -39,7 +39,7 @@ async function organizeAll(): Promise<void> {
   }
   try {
     await ElMessageBox.confirm(
-      `将逐条调用 AI 把 ${count} 条笔记的正文整理成 Markdown（原始录入会留底，可随时回看）。\n` +
+      `将逐条调用 AI 把 ${count} 条笔记的正文整理成 Markdown。整理结果会直接覆盖当前正文，不保留原始笔记。\n` +
         '每条都要请求一次模型，数量多时请耐心等待。',
       'AI 整理全部笔记',
       { type: 'info', confirmButtonText: '开始整理', cancelButtonText: '取消' },
@@ -110,12 +110,12 @@ async function remove(note: NoteSummary): Promise<void> {
         </div>
         <div class="organize-all-box">
           <p class="hint" style="margin: 0">
-            逐条把现有笔记的正文整理成易读的 Markdown（表格 / 小标题 / 连接串），原始录入会自动留底、可随时回看。 超过 6000
+            逐条把现有笔记的正文整理成易读的 Markdown（表格 / 小标题 / 连接串），整理结果会直接覆盖当前正文，不保留原始笔记。 超过 6000
             字或内容本身已清晰的会跳过；等待归类的笔记先不动。
           </p>
           <div class="organize-all-row">
             <el-checkbox v-model="includeOrganized" :disabled="notes.organizing" size="small">
-              包含已整理过的（以原始录入为底稿）
+              包含已整理过的（在当前正文上重新整理）
             </el-checkbox>
             <div class="organize-all-actions">
               <el-button v-if="notes.organizing" @click="cancelOrganize">停止</el-button>

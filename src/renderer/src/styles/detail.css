@@ -452,66 +452,6 @@
   color: var(--danger-text);
 }
 
-/* 正文被 AI 整理过：切换查看原始录入 */
-.detail-scroll > .raw-toggle,
-.detail-scroll > .raw-body {
-  width: 100%;
-  max-width: var(--measure-read);
-  margin-right: auto;
-  margin-left: auto;
-}
-
-.raw-toggle {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 10px;
-}
-
-.raw-toggle-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-pill);
-  background: var(--bg-panel);
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    color var(--dur-1) var(--ease-out),
-    border-color var(--dur-1) var(--ease-out),
-    background-color var(--dur-1) var(--ease-out);
-}
-
-.raw-toggle-btn:hover,
-.raw-toggle-btn[aria-pressed='true'] {
-  border-color: var(--line-strong);
-  background: var(--bg-inset);
-  color: var(--fg);
-}
-
-.raw-toggle-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--accent-ring);
-}
-
-.raw-body {
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--bg-inset);
-  color: var(--fg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
-  line-height: 1.75;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
 /* AI 整理预览弹窗 */
 .organize-note {
   margin: 0 0 12px;

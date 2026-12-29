@@ -29,8 +29,8 @@ export interface Note {
   keywords: string[]
   summary: string
   text: string
-  /** 原始录入文本（仅当正文被 AI 整理过时保留，方便回看原稿） */
-  rawText?: string
+  /** 正文被 AI 整理过（整理结果已直接覆盖正文，不保留原稿） */
+  aiOrganized?: boolean
   createdAt: number
   updatedAt: number
   /** manual | quick | capture | merge | mcp */
@@ -50,11 +50,11 @@ export interface Note {
 }
 
 /** 列表 / 侧栏用的笔记摘要：不含正文全文，减少主进程到渲染层的传输量 */
-export type NoteSummary = Omit<Note, 'text' | 'rawText'> & {
+export type NoteSummary = Omit<Note, 'text'> & {
   /** 正文开头片段（列表卡片在 summary 为空时兜底显示） */
   excerpt: string
-  /** 是否保留原始录入文本（被 AI 整理过的笔记） */
-  hasRawText: boolean
+  /** 是否被 AI 整理过（整理结果已直接覆盖正文） */
+  aiOrganized: boolean
 }
 
 export interface NoteDraft {
@@ -68,17 +68,17 @@ export interface NoteDraft {
   ai?: boolean
   /** 先秒存、归类在后台跑（配合 ai: true） */
   background?: boolean
-  /** 让 AI 顺带把正文整理成易读的 Markdown（配合 ai: true；整理前的原文存进 rawText） */
+  /** 让 AI 顺带把正文整理成易读的 Markdown（配合 ai: true；整理结果直接覆盖正文，不保留原文） */
   aiOrganize?: boolean
-  /** 调用方已经整理好的正文对应的原文（如弹窗里预览后手动应用），直接作为 rawText 留底 */
-  rawText?: string
+  /** 调用方已经用 AI 整理好正文（如弹窗里预览后手动应用），保存后直接记为已整理，不再重复整理 */
+  aiOrganized?: boolean
   source?: string
 }
 
 export interface NotePatch {
   title?: string
   text?: string
-  rawText?: string
+  aiOrganized?: boolean
   category?: string
   tags?: string[]
   keywords?: string[]
