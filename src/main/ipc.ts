@@ -1,6 +1,6 @@
 import { Notification, app, clipboard, ipcMain, nativeTheme, shell, type BrowserWindow } from 'electron'
 import path from 'node:path'
-import type { AiStreamEvent, AppInfo, BulkUpdate, NoteDraft, NotePatch, Settings } from '../shared/types'
+import type { AiStreamEvent, AppInfo, BulkUpdate, NoteDraft, NotePatch, OrganizeAllOptions, Settings } from '../shared/types'
 import { dataDir, loadSettings, normalizeCategoryPath, resetSettings, saveSettings, settingsFile } from './settings'
 import { allNoteSummaries, allNotes, getNote, reloadNotes, summarizeNote, trashedNoteSummaries } from './store'
 import { categoryPaths, categoryTree, collectTags, stats, tagStats } from './catalog'
@@ -14,6 +14,7 @@ import {
   markAiFailed,
   mergeNotes,
   organizeAllNotes,
+  organizeNote,
   organizeStatus,
   purgeExpiredTrash,
   purgeNote,
@@ -194,7 +195,8 @@ export function registerIpc(getWin: () => BrowserWindow | null): void {
     refreshTray()
     return note
   })
-  ipcMain.handle('notes:organize-all', (_e, opts?: { includeOrganized?: boolean }) => organizeAllNotes(opts || {}))
+  ipcMain.handle('notes:organize-note', (_e, id: string) => organizeNote(String(id || '')))
+  ipcMain.handle('notes:organize-all', (_e, opts?: OrganizeAllOptions) => organizeAllNotes(opts || {}))
   ipcMain.handle('notes:cancel-organize', () => cancelOrganizeAll())
   ipcMain.handle('notes:organize-status', () => organizeStatus())
   ipcMain.handle('notes:append', (_e, id: string, text: string) => appendToNote(String(id || ''), String(text || '')))

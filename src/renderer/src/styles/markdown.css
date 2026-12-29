@@ -267,12 +267,16 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-di
   line-height: 20px;
   outline: none;
   resize: none;
-  transition: background-color var(--dur-1) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
 }
 
 .append-dock textarea:focus {
   background: var(--bg-panel);
-  box-shadow: 0 0 0 1px var(--accent) inset, 0 0 0 3px var(--accent-ring);
+  box-shadow:
+    0 0 0 1px var(--accent) inset,
+    0 0 0 3px var(--accent-ring);
 }
 
 .append-dock .voice-btn {
@@ -302,7 +306,9 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-di
   line-height: 26px;
   outline: none;
   resize: none;
-  transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-2) var(--ease-out),
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
     box-shadow var(--dur-2) var(--ease-out);
 }
 
@@ -378,7 +384,9 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-di
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--dur-2) var(--ease-out), color var(--dur-1) var(--ease-out),
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    color var(--dur-1) var(--ease-out),
     box-shadow var(--dur-2) var(--ease-out);
 }
 
@@ -503,6 +511,89 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-di
   font-size: 12px;
   line-height: 1.5;
   word-break: break-all;
+}
+
+/* 批量整理：失败清单与只重试失败项 */
+.organize-all-failed {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--danger-line);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  font-size: 12px;
+}
+
+.organize-all-failed-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  color: var(--danger-text);
+  line-height: 1.5;
+}
+
+.organize-all-failed-head > span {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.organize-all-failed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.organize-all-failed-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--danger-line);
+}
+
+.organize-all-failed-list li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.organize-all-failed-title {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.organize-all-failed-title:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.organize-all-failed-title:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.organize-all-failed-err {
+  flex: 1 1 100%;
+  color: var(--danger-text);
+  line-height: 1.5;
+  word-break: break-word;
 }
 
 .note-card.sm {
@@ -781,7 +872,9 @@ html.dark :is(.md-body, .note-body .note-md-preview .md-editor-preview, .note-di
   font-size: 14px;
   line-height: 20px;
   cursor: pointer;
-  transition: border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out),
+  transition:
+    border-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out),
     color var(--dur-1) var(--ease-out);
 }
 

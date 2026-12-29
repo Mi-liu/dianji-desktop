@@ -1,4 +1,15 @@
-import type { AiStatus, BulkUpdate, BulkUpdateResult, Note, NoteDraft, NotePatch, OrganizeAllResult, OrganizeBatchProgress } from '../shared/types'
+import type {
+  AiStatus,
+  BulkUpdate,
+  BulkUpdateResult,
+  Note,
+  NoteDraft,
+  NotePatch,
+  OrganizeAllOptions,
+  OrganizeAllResult,
+  OrganizeBatchProgress,
+  OrganizeNoteResult,
+} from '../shared/types'
 import { allNotes, deleteNoteFile, getNote, getNoteAny, putNote, trashedNotes } from './store'
 import { loadSettings, normalizeCategoryPath } from './settings'
 import { fmtDateTime, deriveTitle, guessKeywords, normalizeTags, stripTitleCategoryPrefix, uniqList } from './text'
@@ -270,10 +281,16 @@ export async function reclassify(id: string, opts: { onlyIfUntouched?: boolean; 
 
 let organizeState: OrganizeBatchProgress | null = null
 let organizeCancel = false
+/** 正在单独整理（详情页按钮）的笔记 id，避免重复点击或与批量任务互相覆盖 */
+const singleOrganizing = new Set<string>()
+
+function organizeSnapshot(state: OrganizeBatchProgress): OrganizeBatchProgress {
+  return { ...state, failedItems: state.failedItems.map((item) => ({ ...item })) }
+}
 
 /** 当前 / 最近一次批量整理的状态（渲染层刷新后可恢复进度显示） */
 export function organizeStatus(): OrganizeBatchProgress | null {
-  return organizeState ? { ...organizeState } : null
+  return organizeState ? organizeSnapshot(organizeState) : null
 }
 
 export function cancelOrganizeAll(): { ok: boolean } {
@@ -286,26 +303,39 @@ export function cancelOrganizeAll(): { ok: boolean } {
  * - 默认跳过已经整理过的笔记（aiOrganized）；includeOrganized 为 true 时在当前正文基础上重新整理
  * - 等待归类中的笔记（aiPending）先跳过，避免和后台归类撞车
  * - 超过 ORGANIZE_MAX_CHARS 或内容本身已清晰的直接跳过
+ * - 出错的笔记记入 failedItems；retryFailed 为 true 时只重试上一轮的失败项，不碰其他笔记
  */
-export async function organizeAllNotes(opts: { includeOrganized?: boolean } = {}): Promise<OrganizeAllResult> {
+export async function organizeAllNotes(opts: OrganizeAllOptions = {}): Promise<OrganizeAllResult> {
   if (organizeState?.running) return { ok: false, error: '已有整理任务在进行中' }
+  if (singleOrganizing.size) return { ok: false, error: '有笔记正在单独整理，请稍后再试' }
   if (!aiConfigured()) return { ok: false, error: '还没有配置 AI（设置 → AI 服务）' }
+  const retryFailed = Boolean(opts.retryFailed)
   const includeOrganized = Boolean(opts.includeOrganized)
-  const targets = allNotes().filter((n) => !n.aiPending && (includeOrganized || !n.aiOrganized))
+  let targets: Note[]
+  if (retryFailed) {
+    // 只重试上一轮明确失败的笔记：即使它之前已带 aiOrganized（用「包含已整理过的」重跑时失败），也要能重试
+    const failedIds = [...new Set((organizeState?.failedItems || []).map((item) => item.id))]
+    targets = failedIds.map((id) => getNote(id)).filter((n): n is Note => Boolean(n && !n.aiPending))
+    if (!targets.length) return { ok: false, error: '没有可重试的失败笔记' }
+  } else {
+    targets = allNotes().filter((n) => !n.aiPending && (includeOrganized || !n.aiOrganized))
+  }
 
   organizeCancel = false
   organizeState = {
     running: true,
     finished: false,
+    retryingFailed: retryFailed,
     total: targets.length,
     done: 0,
     organized: 0,
     skipped: 0,
     failed: 0,
+    failedItems: [],
     currentTitle: '',
     lastError: '',
   }
-  broadcast(EV.organizeProgress, { ...organizeState })
+  broadcast(EV.organizeProgress, organizeSnapshot(organizeState))
   if (targets.length) void runOrganizeBatch(targets)
   else finishOrganizeBatch()
   return { ok: true }
@@ -316,7 +346,21 @@ function finishOrganizeBatch(): void {
   organizeState.running = false
   organizeState.finished = true
   organizeState.currentTitle = ''
-  broadcast(EV.organizeProgress, { ...organizeState })
+  broadcast(EV.organizeProgress, organizeSnapshot(organizeState))
+}
+
+/** 单条整理成功后，把这条从上一轮批量整理的失败清单里移除，并同步本轮统计（避免重试时又重复整理） */
+function resolveBatchFailure(id: string, outcome: 'organized' | 'skipped'): void {
+  const state = organizeState
+  if (!state || state.running) return
+  const index = state.failedItems.findIndex((item) => item.id === id)
+  if (index < 0) return
+  state.failedItems.splice(index, 1)
+  state.failed = Math.max(0, state.failed - 1)
+  if (outcome === 'organized') state.organized++
+  else state.skipped++
+  state.lastError = state.failedItems.length ? state.failedItems[state.failedItems.length - 1].error : ''
+  broadcast(EV.organizeProgress, organizeSnapshot(state))
 }
 
 async function runOrganizeBatch(targets: Note[]): Promise<void> {
@@ -327,11 +371,11 @@ async function runOrganizeBatch(targets: Note[]): Promise<void> {
     if (!note) {
       state.done++
       state.skipped++
-      broadcast(EV.organizeProgress, { ...state })
+      broadcast(EV.organizeProgress, organizeSnapshot(state))
       continue
     }
     state.currentTitle = note.title || '无标题'
-    broadcast(EV.organizeProgress, { ...state })
+    broadcast(EV.organizeProgress, organizeSnapshot(state))
 
     const source = String(note.text || '').trim()
     if (!source || source.length > ORGANIZE_MAX_CHARS) {
@@ -352,14 +396,49 @@ async function runOrganizeBatch(targets: Note[]): Promise<void> {
           state.skipped++
         }
       } catch (e) {
+        const message = String((e as Error)?.message || e).slice(0, 160) || '未知错误'
         state.failed++
-        state.lastError = String((e as Error)?.message || e).slice(0, 160)
+        state.lastError = message
+        state.failedItems.push({ id: note.id, title: note.title || '无标题', error: message })
       }
     }
     state.done++
-    broadcast(EV.organizeProgress, { ...state })
+    broadcast(EV.organizeProgress, organizeSnapshot(state))
   }
   finishOrganizeBatch()
+}
+
+/**
+ * 手动整理单条笔记正文（详情页「AI 整理」按钮）：
+ * 只改正文并标记 aiOrganized，不动标题 / 分类 / 标签；结果直接覆盖当前正文，不保留原始笔记。
+ * 接口或配置错误直接抛出；整理期间被删除、正文被改动、无需调整通过结果返回且不覆盖当前正文。
+ */
+export async function organizeNote(id: string): Promise<OrganizeNoteResult> {
+  const note = getNote(id)
+  if (!note) throw new Error('笔记不存在')
+  if (organizeState?.running) throw new Error('批量整理正在进行中，请等它结束或停下后再试')
+  if (note.aiPending) throw new Error('这条笔记还在等待归类，请归类完成后再整理')
+  if (singleOrganizing.has(id)) throw new Error('这条笔记正在整理中，请稍候')
+  singleOrganizing.add(id)
+  try {
+    const source = String(note.text || '').trim()
+    if (!source) throw new Error('正文为空，无法整理')
+    const organized = await organizeText(source)
+    const latest = getNote(id)
+    if (!latest) return { ok: false, changed: false, note: null, message: '整理期间这条笔记已被删除' }
+    if (latest.text !== note.text) {
+      return { ok: false, changed: false, note: latest, message: '整理期间正文有改动，未覆盖你的修改' }
+    }
+    if (!organized || organized === source) {
+      resolveBatchFailure(id, 'skipped')
+      return { ok: true, changed: false, note: latest, message: '正文无需调整，未做改动' }
+    }
+    const saved = updateNote(id, { text: organized, aiOrganized: true })
+    resolveBatchFailure(id, 'organized')
+    return { ok: true, changed: true, note: saved, message: 'AI 整理完成' }
+  } finally {
+    singleOrganizing.delete(id)
+  }
 }
 
 /* ============================ 回收站 ============================ */

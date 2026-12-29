@@ -1,6 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { NotebookApi } from '../shared/api'
-import type { AiStreamEvent, BulkUpdate, Note, NoteDraft, NotePatch, OrganizeBatchProgress, Settings } from '../shared/types'
+import type {
+  AiStreamEvent,
+  BulkUpdate,
+  Note,
+  NoteDraft,
+  NotePatch,
+  OrganizeAllOptions,
+  OrganizeBatchProgress,
+  Settings,
+} from '../shared/types'
 
 /** 事件订阅：包一层 ipcRenderer.on，返回取消订阅函数（组件卸载时用） */
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -40,7 +49,8 @@ const api: NotebookApi = {
     create: (draft: NoteDraft) => invoke('notes:create', draft),
     update: (id: string, patch: NotePatch) => invoke('notes:update', id, patch),
     reclassify: (id: string) => invoke('notes:reclassify', id),
-    organizeAll: (opts?: { includeOrganized?: boolean }) => invoke('notes:organize-all', opts),
+    organizeNote: (id: string) => invoke('notes:organize-note', id),
+    organizeAll: (opts?: OrganizeAllOptions) => invoke('notes:organize-all', opts),
     cancelOrganize: () => invoke('notes:cancel-organize'),
     organizeStatus: () => invoke('notes:organize-status'),
     append: (id: string, text: string) => invoke('notes:append', id, text),
