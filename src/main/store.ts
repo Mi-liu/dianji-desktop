@@ -48,21 +48,37 @@ function ensureLoaded(): void {
     console.error('[dianji] 读取笔记目录失败', e)
     return
   }
+  const legacyToClean: Note[] = []
   for (const file of files) {
     try {
       const raw = fs.readFileSync(path.join(dir, file), 'utf8')
       const note = JSON.parse(raw) as Note
       if (!note || !note.id || !note.text) continue
-      cache.set(note.id, normalizeNote(note))
+      const clean = normalizeNote(note)
+      cache.set(clean.id, clean)
+      // 旧版本整理正文时留下的 rawText：内存里已折算为 aiOrganized，磁盘文件稍后重写去掉原文
+      if (Object.prototype.hasOwnProperty.call(note, 'rawText')) legacyToClean.push(clean)
     } catch (e) {
       console.warn('[dianji] 跳过损坏的笔记文件', file, e)
     }
   }
   // 目录读取成功后才标记已加载；失败时保持未加载，下次调用会重试，而不是永久空列表
   loaded = true
+  // 不再保留原始笔记：把清理掉 rawText 的旧文件写回磁盘；写失败不影响本次加载
+  for (const clean of legacyToClean) {
+    try {
+      writeNoteFile(clean)
+    } catch (e) {
+      console.warn('[dianji] 清理旧版原文留底失败', clean.id, e)
+    }
+  }
 }
 
 function normalizeNote(note: Note): Note {
+  const legacy = note as Note & { rawText?: unknown }
+  // 旧版本整理正文时会把原始录入留底在 rawText；现已不保留原文：
+  // 读到时把留底折算成「已整理」标记，并从对象里去掉 rawText。
+  const hadRawText = typeof legacy.rawText === 'string' && legacy.rawText.trim().length > 0
   const out: Note = {
     ...note,
     title: note.title || '无标题',
@@ -77,6 +93,9 @@ function normalizeNote(note: Note): Note {
     createdAt: Number(note.createdAt) || Date.now(),
     updatedAt: Number(note.updatedAt) || Number(note.createdAt) || Date.now(),
   }
+  delete (out as Note & { rawText?: unknown }).rawText
+  if (note.aiOrganized || hadRawText) out.aiOrganized = true
+  else delete out.aiOrganized
   const deletedAt = Number(note.deletedAt)
   if (Number.isFinite(deletedAt) && deletedAt > 0) out.deletedAt = deletedAt
   else delete out.deletedAt
@@ -100,14 +119,14 @@ export function trashedNotes(): Note[] {
 
 /** 列表 / 侧栏用的摘要：去掉正文全文，只带开头片段与「是否整理过」标记 */
 export function summarizeNote(note: Note): NoteSummary {
-  const { text, rawText, ...rest } = note
+  const { text, ...rest } = note
   const flat = String(text || '')
     .replace(/\s+/g, ' ')
     .trim()
   return {
     ...rest,
     excerpt: flat.length > 140 ? flat.slice(0, 140) : flat,
-    hasRawText: Boolean(rawText),
+    aiOrganized: Boolean(note.aiOrganized),
   }
 }
 
@@ -139,14 +158,18 @@ export function getNoteAny(id: string): Note | null {
 export function putNote(note: Note): Note {
   ensureLoaded()
   const clean = normalizeNote(note)
-  const dir = notesDir()
-  fs.mkdirSync(dir, { recursive: true })
-  const file = path.join(dir, fileNameOf(clean.id) + '.json')
-  const tmp = file + '.tmp'
-  fs.writeFileSync(tmp, JSON.stringify(clean, null, 2), 'utf8')
-  fs.renameSync(tmp, file)
+  writeNoteFile(clean)
   cache.set(clean.id, clean)
   return clean
+}
+
+function writeNoteFile(note: Note): void {
+  const dir = notesDir()
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, fileNameOf(note.id) + '.json')
+  const tmp = file + '.tmp'
+  fs.writeFileSync(tmp, JSON.stringify(note, null, 2), 'utf8')
+  fs.renameSync(tmp, file)
 }
 
 /** 彻底删除笔记文件（回收站清空 / 过期清理 / 还原后再次删除时由 notes.ts 调用） */

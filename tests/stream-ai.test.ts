@@ -16,7 +16,7 @@ vi.mock('electron', () => ({
 }))
 
 import { chatStream, organizeTextStream } from '../src/main/ai'
-import { allNoteSummaries, putNote, reloadNotes, summarizeNote, trashedNoteSummaries } from '../src/main/store'
+import { allNoteSummaries, getNote, putNote, reloadNotes, summarizeNote, trashedNoteSummaries } from '../src/main/store'
 
 const encoder = new TextEncoder()
 
@@ -147,11 +147,11 @@ describe('organizeTextStream', () => {
 describe('笔记摘要与全文分离', () => {
   it('摘要不含正文全文，只带开头片段与整理标记', () => {
     const longText = '第一行内容 ' + '很长'.repeat(100)
-    const note = makeNote('note/a', { text: longText, rawText: '原始录入' })
+    const note = makeNote('note/a', { text: longText, aiOrganized: true })
     const sum = summarizeNote(note)
     expect('text' in sum).toBe(false)
     expect('rawText' in sum).toBe(false)
-    expect(sum.hasRawText).toBe(true)
+    expect(sum.aiOrganized).toBe(true)
     expect(sum.excerpt.startsWith('第一行内容')).toBe(true)
     expect(sum.excerpt.length).toBeLessThanOrEqual(140)
 
@@ -165,7 +165,27 @@ describe('笔记摘要与全文分离', () => {
     const trash = trashedNoteSummaries()
     expect(list.map((n) => n.id)).toEqual(['note/a'])
     expect('text' in list[0]).toBe(false)
-    expect(list[0].hasRawText).toBe(true)
+    expect(list[0].aiOrganized).toBe(true)
     expect(trash[0].excerpt).toBe('回收站里的内容')
+  })
+
+  it('旧版 rawText 原始录入留底：加载时折算为已整理标记并从磁盘清除', () => {
+    reloadNotes()
+    fs.rmSync(path.join(tmpDir, 'notes'), { recursive: true, force: true })
+    fs.mkdirSync(path.join(tmpDir, 'notes'), { recursive: true })
+    reloadNotes()
+    const legacy = { ...makeNote('note/legacy', { text: '## 整理后的正文' }), rawText: '原始录入' }
+    const file = path.join(tmpDir, 'notes', 'legacy.json')
+    fs.writeFileSync(file, JSON.stringify(legacy, null, 2), 'utf8')
+
+    reloadNotes()
+    const got = getNote('note/legacy')
+    expect(got?.text).toBe('## 整理后的正文')
+    expect(got && 'rawText' in got).toBe(false)
+    expect(got?.aiOrganized).toBe(true)
+    const onDisk = JSON.parse(fs.readFileSync(file, 'utf8'))
+    expect('rawText' in onDisk).toBe(false)
+    expect(onDisk.aiOrganized).toBe(true)
+    expect(onDisk.text).toBe('## 整理后的正文')
   })
 })

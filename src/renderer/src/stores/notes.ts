@@ -187,11 +187,11 @@ export const useNotesStore = defineStore('notes', () => {
 
   /** 完整笔记 → 列表摘要（去掉正文全文） */
   function summaryOf(note: Note): NoteSummary {
-    const { text, rawText, ...rest } = note
+    const { text, ...rest } = note
     const flat = String(text || '')
       .replace(/\s+/g, ' ')
       .trim()
-    return { ...rest, excerpt: flat.length > 140 ? flat.slice(0, 140) : flat, hasRawText: Boolean(rawText) }
+    return { ...rest, excerpt: flat.length > 140 ? flat.slice(0, 140) : flat, aiOrganized: Boolean(note.aiOrganized) }
   }
 
   function upsert(note: Note): void {

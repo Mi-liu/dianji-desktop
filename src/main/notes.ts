@@ -44,10 +44,9 @@ export async function createNote(draft: NoteDraft): Promise<Note> {
   // 是否让 AI 顺带把正文整理成 Markdown（仅新建时按需触发，已有笔记不会被改写）
   const organize = wantAi && Boolean(draft.aiOrganize)
 
-  // 正文可能被 AI 整理；整理前的原始录入存进 rawText 留底
+  // 正文可能被 AI 整理；整理结果直接作为正文，不保留原始笔记
   let bodyText = text
-  const draftRaw = String(draft.rawText || '').trim()
-  let rawBody = draftRaw && draftRaw !== text ? draftRaw : ''
+  let aiOrganized = Boolean(draft.aiOrganized)
 
   if (wantAi && !background) {
     try {
@@ -69,7 +68,7 @@ export async function createNote(draft: NoteDraft): Promise<Note> {
       }
       if (organized) {
         bodyText = organized
-        rawBody = text
+        aiOrganized = true
       }
     } catch (e) {
       // AI 挂了不影响入库：降级成本地规则，界面会提示可重新归类
@@ -92,7 +91,7 @@ export async function createNote(draft: NoteDraft): Promise<Note> {
     keywords: meta.keywords,
     summary: meta.summary,
     text: bodyText,
-    ...(rawBody ? { rawText: rawBody } : {}),
+    ...(aiOrganized ? { aiOrganized: true } : {}),
     createdAt: now,
     updatedAt: now,
     source: draft.source || 'manual',
@@ -138,7 +137,6 @@ export function updateNote(id: string, patch: NotePatch): Note {
     if (!t) throw new Error('正文不能为空')
     if (t.length > MAX_TEXT) throw new Error('内容太长（超过 10 万字符），请拆分后再存')
   }
-  const rawText = p.rawText !== undefined ? String(p.rawText).trim() : doc.rawText
   // 只改置顶不算内容编辑：保持 updatedAt 不变，不影响「最近更新」排序与后台归类判断
   const contentTouched =
     p.text !== undefined ||
@@ -150,7 +148,7 @@ export function updateNote(id: string, patch: NotePatch): Note {
     p.ai !== undefined ||
     p.aiPending !== undefined ||
     p.aiError !== undefined ||
-    p.rawText !== undefined
+    p.aiOrganized !== undefined
   const next: Note = {
     // 只接受 NotePatch 白名单里的字段，避免调用方夹带 id / createdAt / deletedAt 等意外覆盖
     ...doc,
@@ -163,12 +161,11 @@ export function updateNote(id: string, patch: NotePatch): Note {
     ai: p.ai !== undefined ? Boolean(p.ai) : doc.ai,
     aiPending: p.aiPending !== undefined ? Boolean(p.aiPending) : doc.aiPending,
     aiError: p.aiError !== undefined ? String(p.aiError) : doc.aiError,
+    aiOrganized: p.aiOrganized !== undefined ? Boolean(p.aiOrganized) : doc.aiOrganized,
     pinned: p.pinned !== undefined ? Boolean(p.pinned) : doc.pinned,
     // 保证严格递增：同一毫秒内的两次修改也能被后台归类识别为「用户动过」
     updatedAt: contentTouched ? Math.max(Date.now(), (Number(doc.updatedAt) || 0) + 1) : doc.updatedAt,
   }
-  if (rawText) next.rawText = rawText
-  else delete next.rawText
   const saved = putNote(next)
   emitNote(saved, 'updated')
   return saved
@@ -236,7 +233,7 @@ export function bulkUpdateNotes(input: BulkUpdate): BulkUpdateResult {
 /**
  * 对已有笔记重跑一次 AI 分类
  * @param opts.onlyIfUntouched 后台归类用：用户期间改过/追加过就跳过
- * @param opts.organize 新建时的后台流程用：顺带把正文整理成 Markdown（原文留底到 rawText）
+ * @param opts.organize 新建时的后台流程用：顺带把正文整理成 Markdown（整理结果直接覆盖正文，不保留原文）
  */
 export async function reclassify(id: string, opts: { onlyIfUntouched?: boolean; organize?: boolean } = {}): Promise<Note | null> {
   const note = getNote(id)
@@ -264,7 +261,7 @@ export async function reclassify(id: string, opts: { onlyIfUntouched?: boolean; 
   }
   if (organized) {
     patch.text = organized
-    patch.rawText = note.rawText || note.text
+    patch.aiOrganized = true
   }
   return updateNote(id, patch)
 }
@@ -285,8 +282,8 @@ export function cancelOrganizeAll(): { ok: boolean } {
 }
 
 /**
- * 批量把现有笔记的正文整理成 Markdown：逐条串行调用 organizeText，原始录入留底到 rawText。
- * - 默认跳过已经有 rawText 的笔记；includeOrganized 为 true 时以原始录入为底稿重新整理
+ * 批量把现有笔记的正文整理成 Markdown：逐条串行调用 organizeText，整理结果直接覆盖当前正文，不保留原始笔记。
+ * - 默认跳过已经整理过的笔记（aiOrganized）；includeOrganized 为 true 时在当前正文基础上重新整理
  * - 等待归类中的笔记（aiPending）先跳过，避免和后台归类撞车
  * - 超过 ORGANIZE_MAX_CHARS 或内容本身已清晰的直接跳过
  */
@@ -294,7 +291,7 @@ export async function organizeAllNotes(opts: { includeOrganized?: boolean } = {}
   if (organizeState?.running) return { ok: false, error: '已有整理任务在进行中' }
   if (!aiConfigured()) return { ok: false, error: '还没有配置 AI（设置 → AI 服务）' }
   const includeOrganized = Boolean(opts.includeOrganized)
-  const targets = allNotes().filter((n) => !n.aiPending && (includeOrganized || !n.rawText))
+  const targets = allNotes().filter((n) => !n.aiPending && (includeOrganized || !n.aiOrganized))
 
   organizeCancel = false
   organizeState = {
@@ -336,7 +333,7 @@ async function runOrganizeBatch(targets: Note[]): Promise<void> {
     state.currentTitle = note.title || '无标题'
     broadcast(EV.organizeProgress, { ...state })
 
-    const source = String(note.rawText || note.text || '').trim()
+    const source = String(note.text || '').trim()
     if (!source || source.length > ORGANIZE_MAX_CHARS) {
       state.skipped++
     } else {
@@ -348,7 +345,7 @@ async function runOrganizeBatch(targets: Note[]): Promise<void> {
             // 整理期间被删除或被用户改过：不覆盖用户的版本
             state.skipped++
           } else {
-            updateNote(t.id, { text: organized, rawText: latest.rawText || note.text })
+            updateNote(t.id, { text: organized, aiOrganized: true })
             state.organized++
           }
         } else {

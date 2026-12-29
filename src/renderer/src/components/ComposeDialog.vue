@@ -29,10 +29,8 @@ const organizing = ref(false)
 const previewOpen = ref(false)
 /** 正在流式生成中：预览实时追加文本，可点「停止生成」取消 */
 const previewStreaming = ref(false)
-const previewFrom = ref('')
 const previewTo = ref('')
-/** 用户点了「应用整理结果」时的原文与结果；保存时据此原文留底并避免重复整理 */
-const appliedFrom = ref('')
+/** 用户点了「应用整理结果」时的结果；保存时与输入框比对，避免对已应用的结果重复整理 */
 const appliedTo = ref('')
 /** 每次发起 AI 整理自增；关闭弹窗时作废，避免旧请求返回后弹出预览 */
 let organizeToken = 0
@@ -58,7 +56,7 @@ const keyHint = computed(() =>
 
 const aiHint = computed(() => {
   if (localOnly.value) return '只用本地规则生成标题 / 分类 / 标签'
-  if (organizeBody.value) return '先秒存，AI 在后台生成标题 / 分类 / 标签并整理正文（原文留底）'
+  if (organizeBody.value) return '先秒存，AI 在后台生成标题 / 分类 / 标签并整理正文（直接替换正文，不保留原文）'
   return '先秒存，AI 在后台生成标题 / 分类 / 标签，完成后自动刷新'
 })
 
@@ -67,7 +65,6 @@ watch(
   async (v) => {
     // 无论打开还是关闭都从干净状态开始：关闭（取消 / × / Esc）即丢弃未保存的草稿，
     // 重新打开时是空白输入框，不残留上一次录入的内容或 AI 整理预览。
-    appliedFrom.value = ''
     appliedTo.value = ''
     previewOpen.value = false
     cancelStream()
@@ -137,7 +134,6 @@ async function runOrganize(): Promise<void> {
   organizeId = id
   organizing.value = true
   previewStreaming.value = true
-  previewFrom.value = value
   previewTo.value = ''
   previewOpen.value = true
   try {
@@ -176,7 +172,6 @@ function stopOrganize(): void {
 
 function applyPreview(): void {
   text.value = previewTo.value
-  appliedFrom.value = previewFrom.value
   appliedTo.value = previewTo.value
   previewOpen.value = false
   ElMessage.success('已应用整理结果，可继续修改或保存')
@@ -192,21 +187,20 @@ async function save(forceLocal = false): Promise<void> {
   }
   saving.value = true
   const useAi = forceLocal ? false : !localOnly.value
-  // 已在预览里手动应用过整理结果：正文不再让后台重复整理，原文直接留底
+  // 已在预览里手动应用过整理结果：正文不再让后台重复整理
   const applied = Boolean(appliedTo.value && value === appliedTo.value)
   const useOrganize = useAi && organizeBody.value && !applied
   const note = await notes.create({
     text: value,
     ai: useAi,
     aiOrganize: useOrganize,
-    rawText: applied ? appliedFrom.value : undefined,
+    aiOrganized: applied,
     background: useAi,
     source: 'manual',
   })
   saving.value = false
   if (!note) return
   text.value = ''
-  appliedFrom.value = ''
   appliedTo.value = ''
   ui.closeCompose()
   if (useOrganize) {
@@ -342,7 +336,7 @@ async function insertVoice(): Promise<void> {
       <template v-if="previewStreaming">
         <span class="organize-streaming">AI 正在整理正文，结果会实时显示在下方…</span>
       </template>
-      <template v-else>下面是整理后的正文渲染效果，原始录入会留存，保存后可在笔记详情里回看。</template>
+      <template v-else>下面是整理后的正文渲染效果，应用并保存后会直接作为笔记正文，不保留原始笔记。</template>
     </p>
     <div class="organize-preview" :class="{ streaming: previewStreaming }">
       <MdPreview
