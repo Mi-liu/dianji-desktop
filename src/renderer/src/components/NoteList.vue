@@ -206,7 +206,7 @@ async function mergeChecked(): Promise<void> {
           ref="inputEl"
           v-model="notes.query"
           type="text"
-          placeholder="搜索关键词或问一句话 ( / )"
+          placeholder="搜索关键词或问一句话（按 / 聚焦）"
           autocomplete="off"
           @keydown.enter.prevent="notes.runSearch()"
         />
